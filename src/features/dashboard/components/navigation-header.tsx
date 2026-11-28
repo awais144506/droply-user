@@ -11,13 +11,15 @@ const NavigationHeader = () => {
     const router = useRouter();
     return (
         <div> <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-xs">
-                    <ListChecksIcon className="h-5 w-5" />
+            <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                    <ListChecksIcon className="h-5 w-5 shrink-0" />
                 </div>
-                <div>
-                    <h1 className="text-lg font-bold text-slate-900">Quick Sale</h1>
-                    <p className="text-xs text-slate-500">
+                <div className="min-w-0 flex-1">
+                    <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                        Quick Sale
+                    </h1>
+                    <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                         Select products, add custom items, and generate instant walk-in orders
                     </p>
                 </div>
