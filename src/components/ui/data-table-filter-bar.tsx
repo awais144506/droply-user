@@ -127,10 +127,10 @@ export function DataTableFilterBar({
     };
 
     return (
-        <div className="bg-white border border-slate-500 rounded-lg p-3 shadow-sm mb-4">
-            <div className="flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-3">
+        <div className="bg-white border border-slate-500 rounded-lg p-2.5 sm:p-3 shadow-sm mb-4 min-w-0">
+            <div className="flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-2.5 sm:gap-3 min-w-0">
                 {/* Left: Prominent Search Bar */}
-                <div className="relative w-full xl:w-96 shrink-0">
+                <div className="relative w-full xl:w-96 shrink-0 min-w-0">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
                         <Search
                             className={`h-4 w-4 transition-colors ${
@@ -142,7 +142,7 @@ export function DataTableFilterBar({
                         type="text"
                         value={searchValue}
                         onChange={(e) => setSearchValue(e.target.value)}
-                        className={`pl-10 h-11 rounded-xl transition-all text-sm font-semibold placeholder:font-medium placeholder:text-slate-400 ${
+                        className={`w-full min-w-0 pl-10 h-10 sm:h-11 rounded-xl transition-all text-xs sm:text-sm font-semibold placeholder:font-medium placeholder:text-slate-400 ${
                             searchValue
                                 ? "pr-9 bg-sky-50/40 border-sky-500 text-slate-900 ring-2 ring-sky-500/15"
                                 : "pr-4 bg-slate-50/80 border-slate-300/90 text-slate-800 hover:border-slate-400 focus-visible:bg-white focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-500/20"
@@ -165,20 +165,20 @@ export function DataTableFilterBar({
                 </div>
 
                 {/* Right: Tabs, Date Picker, Dropdown, Reset & Optional Action Slot */}
-                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-2.5 w-full xl:w-auto min-w-0">
                     {/* 1. Prominent Segmented Tabs */}
                     {tabs.length > 0 && (
                         <Tabs
                             value={currentTabValue}
                             onValueChange={(val) => setQueryString(tabParamName, val)}
-                            className="w-full sm:w-auto overflow-x-auto no-scrollbar"
+                            className="w-full max-w-full sm:w-auto overflow-x-auto no-scrollbar min-w-0"
                         >
-                            <TabsList className="h-11 p-1 bg-slate-100 border border-slate-300/80 rounded-xl flex w-max sm:w-auto gap-1">
+                            <TabsList className="h-10 sm:h-11 p-1 bg-slate-100 border border-slate-300/80 rounded-xl flex w-max sm:w-auto gap-1">
                                 {tabs.map((tab) => (
                                     <TabsTrigger
                                         key={tab.label}
                                         value={tab.value}
-                                        className="cursor-pointer px-4 h-full rounded-lg text-xs font-bold text-slate-600 transition-all hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-sky-600 data-[state=active]:text-white data-[state=active]:shadow-sm"
+                                        className="cursor-pointer px-3 sm:px-4 h-full rounded-lg text-xs font-bold text-slate-600 transition-all hover:text-slate-900 hover:bg-white/60 data-[state=active]:bg-sky-600 data-[state=active]:text-white data-[state=active]:shadow-sm shrink-0 whitespace-nowrap"
                                     >
                                         {tab.label}
                                     </TabsTrigger>
@@ -189,16 +189,16 @@ export function DataTableFilterBar({
 
                     {/* 2. Optional Date Filter */}
                     {showDateFilter && (
-                        <div className="relative flex items-center w-full sm:w-auto">
+                        <div className="relative flex items-center w-full sm:w-auto min-w-0">
                             <Popover>
                                 <PopoverTrigger
-                                    className={`w-full sm:w-48 h-11 px-3.5 border rounded-xl flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
+                                    className={`w-full sm:w-48 h-10 sm:h-11 px-3 sm:px-3.5 border rounded-xl flex items-center justify-between text-xs font-bold transition-all cursor-pointer min-w-0 ${
                                         selectedDate
                                             ? "border-sky-500 bg-sky-50 text-sky-900 ring-2 ring-sky-500/20 pr-8"
                                             : "border-slate-300/90 bg-slate-50/80 text-slate-700 hover:bg-white hover:border-slate-400"
                                     }`}
                                 >
-                                    <div className="flex items-center gap-2 truncate">
+                                    <div className="flex items-center gap-2 truncate min-w-0">
                                         <CalendarIcon
                                             className={`h-4 w-4 shrink-0 ${
                                                 selectedDate ? "text-sky-600" : "text-slate-500"
@@ -212,7 +212,7 @@ export function DataTableFilterBar({
                                     </div>
                                 </PopoverTrigger>
                                 <PopoverContent
-                                    className="w-auto p-0 rounded-xl border-slate-200 shadow-xl bg-white"
+                                    className="w-auto max-w-[calc(100vw-2rem)] p-0 rounded-xl border-slate-200 shadow-xl bg-white"
                                     align="end"
                                 >
                                     <Calendar
@@ -253,13 +253,13 @@ export function DataTableFilterBar({
                             }
                         >
                             <SelectTrigger
-                                className={`w-full sm:w-52 h-11 cursor-pointer rounded-xl transition-all font-bold text-xs ${
+                                className={`w-full sm:w-52 h-10 sm:h-11 cursor-pointer rounded-xl transition-all font-bold text-xs min-w-0 ${
                                     isDropdownActive
                                         ? "border-sky-500 bg-sky-50 text-sky-900 ring-2 ring-sky-500/20"
                                         : "border-slate-300/90 bg-slate-50/80 text-slate-700 hover:bg-white hover:border-slate-400"
                                 }`}
                             >
-                                <div className="flex items-center gap-2 truncate">
+                                <div className="flex items-center gap-2 truncate min-w-0">
                                     <SlidersHorizontal
                                         className={`h-3.5 w-3.5 shrink-0 ${
                                             isDropdownActive
@@ -316,7 +316,7 @@ export function DataTableFilterBar({
                             type="button"
                             onClick={handleResetFilters}
                             title="Reset all filters"
-                            className="h-11 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer shrink-0"
+                            className="h-10 sm:h-11 px-3 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer shrink-0 w-full sm:w-auto"
                         >
                             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                             <span>Reset</span>
@@ -325,7 +325,9 @@ export function DataTableFilterBar({
 
                     {/* 5. Optional Right Action Slot (PDF Button, etc.) */}
                     {rightSlot && (
-                        <div className="shrink-0 flex items-center">{rightSlot}</div>
+                        <div className="shrink-0 flex items-center w-full sm:w-auto min-w-0">
+                            {rightSlot}
+                        </div>
                     )}
                 </div>
             </div>

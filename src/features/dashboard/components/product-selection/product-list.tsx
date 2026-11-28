@@ -3,13 +3,13 @@
 import { useState, useMemo, useEffect } from "react";
 import {
   Plus,
-  Droplets,
   PackagePlus,
   Loader2,
   AlertTriangle,
   Search,
   Pin,
   X,
+  MousePointerClick
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -95,36 +95,35 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
     setCustomName("");
     setCustomPrice("");
   };
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5 min-w-0">
       {/* Main Product Grid Card */}
-      <Card className="border-slate-200/90 shadow-xs rounded-2xl">
-        <CardHeader className="pb-3 border-b border-slate-100 space-y-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Droplets className="h-4 w-4 text-sky-600" />
-              Tap Product to Add
+      <Card className="border-slate-200/90 shadow-xs rounded-2xl min-w-0">
+        <CardHeader className="p-4 sm:p-6 pb-3 border-b border-slate-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2 min-w-0">
+              <MousePointerClick className="h-4 w-4 text-sky-600 shrink-0" />
+              <span className="truncate">Tap Product to Add</span>
             </CardTitle>
-            <span className="text-xs text-slate-400 font-medium">
+            <span className="text-xs text-slate-400 font-medium shrink-0">
               Total Items: {products.length}
             </span>
           </div>
 
           {/* Search Bar by Name or Product Code */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <div className="relative min-w-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by product name or code (e.g. PRD-001)..."
-              className="pl-9 pr-8 h-9 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
+              className="pl-9 pr-8 h-9 text-xs bg-slate-50/70 border-slate-200 focus:bg-white w-full min-w-0"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -132,21 +131,21 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
           </div>
         </CardHeader>
 
-        <CardContent className="p-4">
+        <CardContent className="p-3 sm:p-4 min-w-0">
           {isLoading ? (
-            <div className="py-16 flex flex-col items-center justify-center text-slate-400 gap-2">
+            <div className="py-12 sm:py-16 flex flex-col items-center justify-center text-slate-400 gap-2">
               <Loader2 className="h-6 w-6 animate-spin text-sky-600" />
               <span className="text-xs font-medium">Loading branch products...</span>
             </div>
           ) : filteredAndSortedProducts.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400">
+            <div className="py-10 sm:py-12 px-2 text-center text-xs text-slate-400 wrap-break-word">
               {searchQuery
                 ? `No products matching "${searchQuery}".`
                 : "No products found in this branch catalog."}
             </div>
           ) : (
-            <div className="max-h-135 overflow-y-auto p-1">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="max-h-135 overflow-y-auto p-0.5 sm:p-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 {filteredAndSortedProducts.map((product) => {
                   const inCart = cart.find((i) => i.id === product.id);
                   const inCartQty = inCart?.qty || 0;
@@ -199,17 +198,17 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                           handleAddProduct(product);
                         }
                       }}
-                      className={`group cursor-pointer relative text-left p-3.5 rounded-xl border transition-all flex flex-col justify-between min-h-30 select-none ${cardStyles}`}
+                      className={`group cursor-pointer relative text-left p-3 sm:p-3.5 rounded-xl border transition-all flex flex-col justify-between min-h-28 sm:min-h-30 select-none min-w-0 ${cardStyles}`}
                     >
-                      <div className="space-y-1.5 w-full">
-                        <div className="flex items-start justify-between gap-1.5">
+                      <div className="space-y-1.5 w-full min-w-0">
+                        <div className="flex items-start justify-between gap-1.5 min-w-0">
                           <div className="min-w-0 flex-1">
                             {product.code && (
-                              <span className="block text-[12px] font-mono font-semibold text-slate-700 uppercase tracking-tight">
+                              <span className="block text-[11px] sm:text-[12px] font-mono font-semibold text-slate-700 uppercase tracking-tight truncate">
                                 {product.code}
                               </span>
                             )}
-                            <span className="text-sm font-bold text-slate-900 line-clamp-2">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-2 wrap-break-word">
                               {product.name}
                             </span>
                           </div>
@@ -227,9 +226,9 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                               type="button"
                               onClick={(e) => togglePinProduct(e, product.id)}
                               title={isPinned ? "Unpin product" : "Pin to top"}
-                              className={`p-1 rounded-md transition-colors ${isPinned
-                                  ? "text-sky-600 bg-sky-100/80 hover:bg-sky-200/70"
-                                  : "text-slate-500 opacity-0 group-hover:opacity-100 hover:text-slate-600 hover:bg-slate-100"
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${isPinned
+                                ? "text-sky-600 bg-sky-100/80 hover:bg-sky-200/70 opacity-100"
+                                : "text-slate-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-slate-600 hover:bg-slate-100"
                                 }`}
                             >
                               <Pin
@@ -240,7 +239,7 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {isUntracked ? (
                             <span className="inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                               Untracked
@@ -248,40 +247,42 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                           ) : (
                             <span
                               className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${isOutOfStock
-                                  ? "bg-rose-100 text-rose-700 border border-rose-200"
-                                  : isLowStock
-                                    ? "bg-amber-100 text-amber-800 border border-amber-300/70"
-                                    : "bg-slate-100 text-slate-600"
+                                ? "bg-rose-100 text-rose-700 border border-rose-200"
+                                : isLowStock
+                                  ? "bg-amber-100 text-amber-800 border border-amber-300/70"
+                                  : "bg-slate-100 text-slate-600"
                                 }`}
                             >
                               {(isLowStock || isOutOfStock) && (
                                 <AlertTriangle
-                                  className={`h-2.5 w-2.5 ${isOutOfStock
-                                      ? "text-rose-600"
-                                      : "text-amber-600"
+                                  className={`h-2.5 w-2.5 shrink-0 ${isOutOfStock
+                                    ? "text-rose-600"
+                                    : "text-amber-600"
                                     }`}
                                 />
                               )}
-                              {isOutOfStock
-                                ? "Out of Stock (0)"
-                                : `Stock: ${remainingStock}`}
+                              <span>
+                                {isOutOfStock
+                                  ? "Out of Stock (0)"
+                                  : `Stock: ${remainingStock}`}
+                              </span>
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="mt-3 pt-2 border-t border-slate-100/80 flex items-baseline justify-between w-full">
+                      <div className="mt-3 pt-2 border-t border-slate-100/80 flex flex-wrap items-baseline justify-between gap-1 w-full min-w-0">
                         <span
-                          className={`text-sm font-extrabold ${isOutOfStock
-                              ? "text-rose-700"
-                              : isLowStock
-                                ? "text-amber-700"
-                                : "text-sky-700"
+                          className={`text-xs sm:text-sm font-extrabold wrap-break-word ${isOutOfStock
+                            ? "text-rose-700"
+                            : isLowStock
+                              ? "text-amber-700"
+                              : "text-sky-700"
                             }`}
                         >
                           Rs. {Number(product.price).toLocaleString()}
                         </span>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-slate-400 shrink-0">
                           /{product.unit || "Unit"}
                         </span>
                       </div>
@@ -295,34 +296,34 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
       </Card>
 
       {/* Add Other / Custom Item Card */}
-      <Card className="border-slate-200/90 shadow-xs rounded-2xl">
-        <CardHeader className="pb-3 border-b border-slate-100">
+      <Card className="border-slate-200/90 shadow-xs rounded-2xl min-w-0">
+        <CardHeader className="p-4 sm:p-6 pb-3 border-b border-slate-100">
           <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <PackagePlus className="h-4 w-4 text-sky-600" />
-            Add Custom / Other Item
+            <PackagePlus className="h-4 w-4 text-sky-600 shrink-0" />
+            <span>Add Custom / Other Item</span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row gap-3">
+        <CardContent className="p-3 sm:p-4">
+          <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 min-w-0">
             <Input
               placeholder="Item description (e.g. Tap Valve Replacement)"
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              className="flex-1"
+              className="flex-1 min-w-0"
             />
             <Input
               type="number"
               placeholder="Price (Rs.)"
               value={customPrice}
               onChange={(e) => setCustomPrice(e.target.value)}
-              className="w-full sm:w-36"
+              className="w-full sm:w-36 min-w-0"
             />
             <Button
               type="button"
               onClick={handleAddCustomItem}
-              className="bg-slate-900 hover:bg-slate-800 text-white shrink-0"
+              className="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 text-white shrink-0 cursor-pointer"
             >
-              <Plus className="h-4 w-4 mr-1" /> Add Item
+              <Plus className="h-4 w-4 mr-1 shrink-0" /> Add Item
             </Button>
           </div>
         </CardContent>
