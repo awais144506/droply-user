@@ -1,6 +1,7 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { useRole } from "@/lib/hooks/use-role";
 import { useZones } from "@/features/manage/zones/api/use-zones";
@@ -12,6 +13,7 @@ import CustomerForm from "@/features/manage/customers/components/create_update/C
 import Loading from "@/app/loading";
 
 export default function EditCustomerPage() {
+    const [mounted, setMounted] = useState(false);
     const { customerId } = useParams() as { customerId: string };
     const { branchId } = useRole();
     const { data: { zoneOptions = [] } = {}, isLoading: LoadingZones } =
@@ -21,13 +23,17 @@ export default function EditCustomerPage() {
     const { data: customerData, isLoading: isLoadingCustomer } =
         useCustomer(customerId);
 
+    useEffect(() => {
+        setMounted(true);
+    }, []);
+
     // Memoize initialData so unrelated re-renders don't reset the form while typing
     const initialData = useMemo(
         () => mappedCustomerData(customerData),
         [customerData],
     );
 
-    if (isLoadingCustomer) return <Loading />;
+    if (!mounted || isLoadingCustomer || !customerData) return <Loading />;
 
     return (
         <div className="space-y-6 p-6">
@@ -37,8 +43,8 @@ export default function EditCustomerPage() {
                 breadcrumbs={[
                     { label: "Customers", href: "/manage/customers" },
                     {
-                        label: `${customerData?.name}`,
-                        href: `/manage/customers/${customerData?.id}`,
+                        label: customerData.name || "Customer",
+                        href: `/manage/customers/${customerId}`,
                     },
                     { label: "Edit Customer" },
                 ]}

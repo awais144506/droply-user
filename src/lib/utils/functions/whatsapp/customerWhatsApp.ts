@@ -146,3 +146,42 @@ export const sendRecoveryReminderMessage = (
 
     sendWhatsAppMessage(customer.phone, message);
 };
+
+export const sendProfileUpdateRequestMessage = (
+    customer: CustomerDetails,
+    settings?: BranchSettingData
+) => {
+    if (!customer?.phone) return;
+
+    const branchName = (settings?.name || "Droply").trim();
+    const branchPhone = settings?.phone
+        ? formatPhoneNumber(settings.phone) || settings.phone
+        : null;
+    const branchAddress = settings?.address?.trim();
+
+    const message = [
+        `Assalam-o-Alaikum Dear Customer,`,
+        `We have upgraded our delivery system at *${branchName}* for faster and more accurate doorstep service. Kindly share the following details so we can update your account record:`,
+        ``,
+        `السلام علیکم معزز کسٹمر،`,
+        `ہم نے *${branchName}* میں اپنی ڈیلیوری سروس کو مزید بہتر بنانے کے لیے نیا ڈیجیٹل سسٹم متعارف کروایا ہے۔ براہِ کرم اپنا ریکارڈ اپڈیٹ کرنے کے لیے درج ذیل معلومات بھیجیں:`,
+        ``,
+        `1. *Full Name (پورا نام):* `,
+        `2. *Phone Number (فون نمبر):* `,
+        `3. *Complete Address (مکمل پتہ):* `,
+        `4. *Pin Location (پن لوکیشن):* `,
+        ``,
+        `⚠️ *Note / نوٹ:* Please send *Pin Location ("Send your current location")* only — do *NOT* send Live Location.`,
+        `(براہِ کرم لائیو لوکیشن کے بجائے صرف *پن لوکیشن* بھیجیں)`,
+        ``,
+        `Thank you for your cooperation!`,
+        `آپ کے تعاون کا شکریہ!`,
+        ``,
+        `━━━━━━━━━━━━━━`,
+        `*${branchName}*`,
+        ...(branchPhone ? [`• *Contact*: ${branchPhone}`] : []),
+        ...(branchAddress ? [`• *Address*: ${branchAddress}`] : []),
+    ].join("\n");
+
+    sendWhatsAppMessage(customer.phone, message);
+};
