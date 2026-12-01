@@ -1,19 +1,26 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { Home, MapPin, Phone, CalendarX2, PhoneCall, BellRing } from "lucide-react";
+import { Home, MapPin, Phone, CalendarX2, PhoneCall, BellRing, Info, Check } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { CustomerDetails } from "../../types/customer";
 import { ColumnDef } from "@/lib/utils/components/TableCreateMachine";
 import { formatLastVisit, formatCurrency } from "@/lib/utils/functions/setFormat";
 import { formatPhoneNumber } from "react-phone-number-input";
-import { sendCustomerCreatedMessage, sendRecoveryReminderMessage } from "@/lib/utils/functions/whatsapp/customerWhatsApp";
+import {
+    sendCustomerCreatedMessage,
+    sendRecoveryReminderMessage,
+    sendProfileUpdateRequestMessage,
+} from "@/lib/utils/functions/whatsapp/customerWhatsApp";
 import { BranchSettingData } from "@/features/admin/settings/types/settings";
+
+export type WhatsAppActionType = "welcome" | "profile" | "reminder";
 
 interface CustomerColumnsProps {
     branchSettings?: BranchSettingData;
+    recentlyClicked?: Record<string, boolean>;
+    onWhatsAppClick?: (customerId: string, action: WhatsAppActionType) => void;
 }
 
-// Helper to get today's day enum string matching backend (e.g. "MONDAY")
 const getTodayEnumString = (): string => {
     const days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
     return days[new Date().getDay()];
@@ -21,7 +28,13 @@ const getTodayEnumString = (): string => {
 
 export const getCustomerColumns = ({
     branchSettings,
-}: CustomerColumnsProps = {}): ColumnDef<CustomerDetails>[] => [
+    recentlyClicked = {},
+    onWhatsAppClick,
+}: CustomerColumnsProps = {}): ColumnDef<CustomerDetails>[] => {
+    const isClicked = (customerId: string, action: WhatsAppActionType) =>
+        Boolean(recentlyClicked[`${customerId}:${action}`]);
+
+    return [
         {
             header: "Code",
             render: (customer) => (
@@ -30,26 +43,44 @@ export const getCustomerColumns = ({
         },
         {
             header: "Customer & Contact",
-            render: (customer) => (
-                <div>
-                    <div className="flex flex-row items-center gap-1.5">
-                        <p className="font-bold text-slate-900 text-sm mb-0.5">{customer.name}</p>
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[8px] font-bold ${customer.status === 'ACTIVE'
-                            ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                            : "bg-rose-50 text-rose-600 border border-rose-100"
-                            }`}>
-                            {customer.status}
-                        </span>
-                    </div>
+            render: (customer) => {
+                const rowWasOpened =
+                    isClicked(customer.id, "welcome") ||
+                    isClicked(customer.id, "profile") ||
+                    isClicked(customer.id, "reminder");
 
-                    <div className="flex items-center gap-3 text-xs text-slate-700">
-                        <span className="flex items-center gap-1">
-                            <Phone className="h-3 w-3 text-slate-400" />
-                            {formatPhoneNumber(customer.phone)} • ({customer.category.toLowerCase()})
-                        </span>
+                return (
+                    <div>
+                        <div className="flex flex-row items-center gap-1.5 flex-wrap">
+                            <p className="font-bold text-slate-900 text-sm mb-0.5">{customer.name}</p>
+                            <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[8px] font-bold ${
+                                    customer.status === "ACTIVE"
+                                        ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                                        : "bg-rose-50 text-rose-600 border border-rose-100"
+                                }`}
+                            >
+                                {customer.status}
+                            </span>
+
+                            {/* 30-second visual marker so user never loses their place in the list */}
+                            {rowWasOpened && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[8px] font-bold bg-emerald-600 text-white animate-in fade-in duration-200">
+                                    <Check className="h-2.5 w-2.5 stroke-3" />
+                                    WA Opened
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="flex items-center gap-3 text-xs text-slate-700">
+                            <span className="flex items-center gap-1">
+                                <Phone className="h-3 w-3 text-slate-400" />
+                                {formatPhoneNumber(customer.phone)} • ({customer.category.toLowerCase()})
+                            </span>
+                        </div>
                     </div>
-                </div>
-            ),
+                );
+            },
         },
         {
             header: "Address & Zone",
@@ -57,12 +88,13 @@ export const getCustomerColumns = ({
                 <div>
                     <span className="flex items-center text-xs gap-1 max-w-60 min-w-0">
                         <Home className="h-3 w-3 text-slate-400 shrink-0" />
-                        <span className="truncate">
-                            {customer.address || "No address"}
-                        </span>
+                        <span className="truncate">{customer.address || "No address"}</span>
                     </span>
                     <div className="flex items-center gap-3 text-xs text-slate-500">
-                        <span className="flex items-center gap-1 max-w-45 truncate" title={customer.zone?.name || "Unassigned"}>
+                        <span
+                            className="flex items-center gap-1 max-w-45 truncate"
+                            title={customer.zone?.name || "Unassigned"}
+                        >
                             <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
                             {customer.zone?.name || "Unassigned"}
                         </span>
@@ -99,7 +131,6 @@ export const getCustomerColumns = ({
                     );
                 }
 
-                // CUSTOM_DAYS
                 return (
                     <div className="space-y-1">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -117,10 +148,11 @@ export const getCustomerColumns = ({
                                 return (
                                     <span
                                         key={d}
-                                        className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${isTodayMatch
-                                            ? "bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs"
-                                            : "bg-slate-100 text-slate-600"
-                                            }`}
+                                        className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                            isTodayMatch
+                                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs"
+                                                : "bg-slate-100 text-slate-600"
+                                        }`}
                                         title={isTodayMatch ? "Scheduled for today!" : d}
                                     >
                                         {d.slice(0, 3)}
@@ -177,7 +209,11 @@ export const getCustomerColumns = ({
 
                 return (
                     <div>
-                        <p className={`text-sm font-bold ${lastVisit.daysAgo === "Today" ? "text-emerald-600" : "text-slate-900"}`}>
+                        <p
+                            className={`text-sm font-bold ${
+                                lastVisit.daysAgo === "Today" ? "text-emerald-600" : "text-slate-900"
+                            }`}
+                        >
                             {lastVisit.daysAgo}
                         </p>
                         <p className="text-[11px] font-medium text-slate-500 mt-0.5">
@@ -195,6 +231,10 @@ export const getCustomerColumns = ({
                     Number(customer.customerCredit || 0) > 0 ||
                     (customer.returnablesLength || 0) > 0;
 
+                const welcomeClicked = isClicked(customer.id, "welcome");
+                const profileClicked = isClicked(customer.id, "profile");
+                const reminderClicked = isClicked(customer.id, "reminder");
+
                 return (
                     <div className="flex items-center justify-center gap-1.5">
                         {/* 1. Account Details / Welcome Message */}
@@ -203,25 +243,77 @@ export const getCustomerColumns = ({
                             onClick={(e) => {
                                 e.stopPropagation();
                                 sendCustomerCreatedMessage(customer, branchSettings);
+                                onWhatsAppClick?.(customer.id, "welcome");
                             }}
-                            title="Send Account Details & Ordering Link"
-                            className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer"
+                            title={
+                                welcomeClicked
+                                    ? "Opened just now (click to open again)"
+                                    : "Send Account Details & Ordering Link"
+                            }
+                            className={`inline-flex items-center justify-center h-8 w-8 shrink-0 rounded-full border transition-all cursor-pointer ${
+                                welcomeClicked
+                                    ? "bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-200"
+                                    : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border-emerald-200"
+                            }`}
                         >
-                            <FaWhatsapp className="h-4 w-4" />
+                            {welcomeClicked ? (
+                                <Check className="h-4 w-4 stroke-[2.5]" />
+                            ) : (
+                                <FaWhatsapp className="h-4 w-4" />
+                            )}
                         </button>
 
-                        {/* 2. Recovery & Asset Reminder (Only shown if credit or items are pending) */}
+                        {/* 2. Request Updated Name, Address & Pin Location */}
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                sendProfileUpdateRequestMessage(customer, branchSettings);
+                                onWhatsAppClick?.(customer.id, "profile");
+                            }}
+                            title={
+                                profileClicked
+                                    ? "Opened just now (click to open again)"
+                                    : "Request Updated Name, Phone & Pin Location"
+                            }
+                            className={`inline-flex items-center justify-center h-8 w-8 shrink-0 rounded-full border transition-all cursor-pointer ${
+                                profileClicked
+                                    ? "bg-sky-600 text-white border-sky-600 ring-2 ring-sky-200"
+                                    : "bg-sky-50 text-sky-600 hover:bg-sky-100 border-sky-200"
+                            }`}
+                        >
+                            {profileClicked ? (
+                                <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                            ) : (
+                                <Info className="h-3.5 w-3.5" />
+                            )}
+                        </button>
+
+                        {/* 3. Recovery & Asset Reminder */}
                         {hasPending && (
                             <button
                                 type="button"
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     sendRecoveryReminderMessage(customer, branchSettings);
+                                    onWhatsAppClick?.(customer.id, "reminder");
                                 }}
-                                title="Send Pending Balance / Items Reminder"
-                                className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-amber-50 text-amber-600 hover:bg-amber-100 border border-amber-200 transition-colors cursor-pointer"
+                                title={
+                                    reminderClicked
+                                        ? "Opened just now (click to open again)"
+                                        : "Send Pending Balance / Items Reminder"
+                                }
+                                className={`inline-flex items-center justify-center h-8 w-8 shrink-0 rounded-full border transition-all cursor-pointer ${
+                                    reminderClicked
+                                        ? "bg-amber-500 text-white border-amber-500 ring-2 ring-amber-200"
+                                        : "bg-amber-50 text-amber-600 hover:bg-amber-100 border-amber-200"
+                                }`}
                             >
-                                <BellRing className="h-3.5 w-3.5" />
+                                {reminderClicked ? (
+                                    <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                                ) : (
+                                    <BellRing className="h-3.5 w-3.5" />
+                                )}
                             </button>
                         )}
                     </div>
@@ -229,3 +321,4 @@ export const getCustomerColumns = ({
             },
         },
     ];
+};

@@ -1,13 +1,14 @@
+/* eslint-disable react-hooks/refs */
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FileDown } from "lucide-react";
 import { CustomerDetails } from "../../types/customer";
 import { usePagination } from "@/lib/utils/functions/pagination-calculation";
 import DataTable from "@/lib/utils/components/TableCreateMachine";
 import TablePagination from "@/lib/utils/components/TablePagination";
-import { getCustomerColumns } from "./customer-columns";
+import { getCustomerColumns, WhatsAppActionType } from "./customer-columns";
 import { DataTableFilterBar } from "@/components/ui/data-table-filter-bar";
 import { FilterTabs } from "@/features/manage/customers/components/data/dropdownOptions";
 import { BranchSettingData } from "@/features/admin/settings/types/settings";
@@ -18,9 +19,41 @@ interface CustomersTableProps {
   branchSettings?: BranchSettingData;
 }
 
+const CLICK_FEEDBACK_DURATION_MS = 30_000; // 30 seconds
+
 export function CustomersTable({ customers, branchSettings }: CustomersTableProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  const [recentlyClicked, setRecentlyClicked] = useState<Record<string, boolean>>({});
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  // Clear all pending timers if the table unmounts
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      Object.values(timers).forEach(clearTimeout);
+    };
+  }, []);
+
+  const handleWhatsAppClick = useCallback((customerId: string, action: WhatsAppActionType) => {
+    const key = `${customerId}:${action}`;
+
+    setRecentlyClicked((prev) => ({ ...prev, [key]: true }));
+
+    if (timersRef.current[key]) {
+      clearTimeout(timersRef.current[key]);
+    }
+
+    timersRef.current[key] = setTimeout(() => {
+      setRecentlyClicked((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      delete timersRef.current[key];
+    }, CLICK_FEEDBACK_DURATION_MS);
+  }, []);
 
   const {
     currentPage,
@@ -32,13 +65,18 @@ export function CustomersTable({ customers, branchSettings }: CustomersTableProp
   } = usePagination(customers);
 
   const columns = useMemo(
-    () => getCustomerColumns({ branchSettings }),
-    [branchSettings]
+    () =>
+      getCustomerColumns({
+        branchSettings,
+        recentlyClicked,
+        onWhatsAppClick: handleWhatsAppClick,
+      }),
+    [branchSettings, recentlyClicked, handleWhatsAppClick]
   );
 
   const handleDownloadPdf = () => {
     exportCustomersToBwPdf({
-      customers, // Exports ALL currently filtered customers (not just current page)
+      customers,
       branchSettings,
       filters: {
         search: searchParams.get("search") || undefined,
