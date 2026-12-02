@@ -11,6 +11,7 @@ import {
     AlertTriangle,
     CheckCircle2,
     Tag,
+    Infinity as InfinityIcon,
 } from "lucide-react";
 import { useFormContext, useFieldArray, useWatch } from "react-hook-form";
 import { Switch } from "@/components/ui/switch";
@@ -27,14 +28,22 @@ type Props = {
     initialData?: any;
 };
 
+const isProductTracked = (product?: any) => {
+    if (!product) return true;
+    return product.trackStock !== false;
+};
+
 const SelectProduct = ({ branchId, initialData }: Props) => {
     const { control, setValue } = useFormContext<OrderFormValues>();
 
     const { data, isLoading } = useProducts(branchId);
 
-    const allProducts = useMemo(() => {
-        return data?.products?.filter((p: any) => p.isActive === true) || [];
-    }, [data?.products]);
+    // Keep full catalog for resolving details of inactive historical items on Edit
+    const rawProducts = useMemo(() => data?.products || [], [data?.products]);
+
+    const allActiveProducts = useMemo(() => {
+        return rawProducts.filter((p: any) => p.isActive === true);
+    }, [rawProducts]);
 
     const selectedCustomerId = useWatch({ control, name: "customerId" });
     const watchedItems = useWatch({ control, name: "items" });
@@ -44,23 +53,84 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
         return detailedCustomer?.customerPrices || [];
     }, [detailedCustomer?.customerPrices]);
 
+    // Original stock already deducted by this order (so Edit Mode doesn't false-block stock)
+    const originalDeductedByProduct = useMemo(() => {
+        const map = new Map<string, number>();
+        if (!initialData?.lineItems || initialData.status === "CANCELLED") return map;
+
+        for (const li of initialData.lineItems) {
+            if (!li.productId) continue;
+            const freeQty = Number(li.freeQuantity || 0);
+            const isSameFree = !li.freeProductId || li.freeProductId === li.productId;
+
+            const mainDeducted =
+                li.stockDeducted !== null && li.stockDeducted !== undefined
+                    ? Number(li.stockDeducted)
+                    : isSameFree
+                      ? Number(li.paidQuantity || 0) + freeQty
+                      : Number(li.paidQuantity || 0);
+
+            map.set(li.productId, (map.get(li.productId) || 0) + mainDeducted);
+
+            if (!isSameFree && freeQty > 0 && li.freeProductId) {
+                const freeDeducted =
+                    li.freeStockDeducted !== null && li.freeStockDeducted !== undefined
+                        ? Number(li.freeStockDeducted)
+                        : freeQty;
+                map.set(li.freeProductId, (map.get(li.freeProductId) || 0) + freeDeducted);
+            }
+        }
+        return map;
+    }, [initialData]);
+
+    // Original net asset exchange for COMPLETED orders (matches backend heldBeforeThisOrder)
+    const originalNetAssetsByProduct = useMemo(() => {
+        const map = new Map<string, number>();
+        if (initialData?.status !== "COMPLETED" || !initialData?.assetExchanges) return map;
+
+        for (const ae of initialData.assetExchanges) {
+            if (!ae.productId) continue;
+            const net = Number(ae.outboundQuantity || 0) - Number(ae.inboundQuantity || 0);
+            map.set(ae.productId, (map.get(ae.productId) || 0) + net);
+        }
+        return map;
+    }, [initialData]);
+
+    // Include any inactive product already referenced by initialData so Edit Mode displays its label
     const productOptions = useMemo(() => {
-        return allProducts.map((p: any) => {
-            const defaultPrice = p.salePrice ?? p.priceTiers?.[0]?.salePrice ?? 0;
-            return {
-                label: `${p.name} ${p.trackingType} (Rs ${defaultPrice})`,
-                value: p.id,
-                trackingType: p.trackingType,
-                name: p.name,
-                price: defaultPrice,
-                category: p.category,
-            };
-        });
-    }, [allProducts]);
+        const existingOrderProductIds = new Set<string>(
+            (initialData?.lineItems || [])
+                .flatMap((li: any) => [li.productId, li.freeProductId])
+                .filter(Boolean)
+        );
+
+        return rawProducts
+            .filter((p: any) => p.isActive === true || existingOrderProductIds.has(p.id))
+            .map((p: any) => {
+                const defaultPrice = p.salePrice ?? p.priceTiers?.[0]?.salePrice ?? 0;
+                return {
+                    label: `${p.name} ${p.trackingType} (Rs ${defaultPrice})`,
+                    value: p.id,
+                    trackingType: p.trackingType,
+                    trackStock: p.trackStock !== false,
+                    name: p.name,
+                    price: defaultPrice,
+                    category: p.category,
+                };
+            });
+    }, [rawProducts, initialData]);
 
     const returnableProductOptions = useMemo(() => {
-        return allProducts
-            .filter((p: any) => p.trackingType === "RETURNABLE")
+        const existingAssetIds = new Set<string>(
+            (initialData?.assetExchanges || []).map((ae: any) => ae.productId).filter(Boolean)
+        );
+
+        return rawProducts
+            .filter(
+                (p: any) =>
+                    p.trackingType === "RETURNABLE" &&
+                    (p.isActive === true || existingAssetIds.has(p.id))
+            )
             .map((p: any) => ({
                 label: `${p.name} (Deposit: Rs ${p.securityDeposit || 0})`,
                 value: p.id,
@@ -68,22 +138,31 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                 trackingType: p.trackingType,
                 securityDeposit: p.securityDeposit || 0,
             }));
-    }, [allProducts]);
+    }, [rawProducts, initialData]);
 
     const { fields, append, remove } = useFieldArray({
         control,
         name: "items",
     });
 
-    // 🔥 FIX 2: Consume each assetExchange only ONCE so 2nd/3rd items don't steal the 1st item's container!
+    // Hydrate initialData ONCE per order ID and remember original product per hydrated row
+    const syncedOrderIdRef = useRef<string | null>(null);
+    const hydratedOriginalProductByRowIdRef = useRef(new Map());
+
     useEffect(() => {
-        if (initialData?.lineItems && initialData.lineItems.length > 0) {
+        if (
+            initialData?.lineItems &&
+            initialData.lineItems.length > 0 &&
+            syncedOrderIdRef.current !== (initialData.id || "init")
+        ) {
+            syncedOrderIdRef.current = initialData.id || "init";
+            hydratedOriginalProductByRowIdRef.current.clear();
+
             const usedExchangeIds = new Set<string>();
 
             const mappedItems = initialData.lineItems.map((item: any, idx: number) => {
                 const freeQty = Number(item.freeQuantity || item.offerQty || 0);
 
-                // 1. Try exact match first, otherwise match by index if unused
                 let matchingAssetExchange = initialData.assetExchanges?.find(
                     (ae: any) =>
                         !usedExchangeIds.has(ae.id) &&
@@ -114,9 +193,16 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                     matchingAssetExchange?.depositCharged ?? item.depositCharged ?? 0
                 );
 
+                const rowId = item.id || crypto.randomUUID();
+                const productId = item.productId || item.product?.id || "";
+
+                if (productId) {
+                    hydratedOriginalProductByRowIdRef.current.set(rowId, productId);
+                }
+
                 return {
-                    id: item.id || crypto.randomUUID(),
-                    productId: item.productId || item.product?.id || "",
+                    id: rowId,
+                    productId,
                     priceTierId: item.priceTierId || null,
                     paidQty: item.paidQuantity ?? item.quantity ?? 1,
                     emptiesIn: emptiesInVal,
@@ -127,20 +213,21 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                     discountPrice: item.discountPrice || 0,
                     chargedDeposit: depositChargedVal,
                     isDepositCharged: depositChargedVal > 0,
-                    unitPrice: item.unitPrice || 0,
+                    unitPrice: Number(item.unitPrice || 0),
                     returnableProductId:
                         item.returnableProductId || matchingAssetExchange?.productId || "",
                 };
             });
-            setValue("items", mappedItems);
+
+            setValue("items", mappedItems, { shouldDirty: false });
         }
     }, [initialData, setValue]);
 
     const prevSelectionRef = useRef<Record<number, string>>({});
 
-    // 🔥 FIX 3: Include savedPriceRecord?.priceTierId in selectionKey so async customerPrices load highlights the tier
+    // Auto-select customer price tier without silently overwriting historical prices on Edit Mode
     useEffect(() => {
-        if (!watchedItems || allProducts.length === 0) return;
+        if (!watchedItems || rawProducts.length === 0) return;
 
         watchedItems.forEach((item: any, index: number) => {
             if (!item?.productId) return;
@@ -153,12 +240,30 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
             if (prevSelectionRef.current[index] === selectionKey) return;
             prevSelectionRef.current[index] = selectionKey;
 
-            const product: any = allProducts.find((p: any) => p.id === item.productId);
+            const product: any = rawProducts.find((p: any) => p.id === item.productId);
             if (!product) return;
 
             const priceTiers: any[] = product.priceTiers || [];
 
-            // If editing an order and unitPrice already matches a tier, keep that tier or saved customer tier
+            // Preserve original historical price for untouched hydrated rows in Edit Mode
+            const originalHydratedProductId = hydratedOriginalProductByRowIdRef.current.get(item.id);
+            const isUntouchedEditRow =
+                Boolean(initialData) &&
+                Boolean(originalHydratedProductId) &&
+                originalHydratedProductId === item.productId;
+
+            if (isUntouchedEditRow) {
+                const matchingTierByPrice = priceTiers.find(
+                    (t: any) => Number(t.salePrice) === Number(item.unitPrice)
+                );
+                if (matchingTierByPrice && item.priceTierId !== matchingTierByPrice.id) {
+                    setValue(`items.${index}.priceTierId` as any, matchingTierByPrice.id, {
+                        shouldDirty: false,
+                    });
+                }
+                return;
+            }
+
             if (savedPriceRecord?.priceTierId) {
                 const matchedTier = priceTiers.find(
                     (t: any) => t.id === savedPriceRecord.priceTierId
@@ -176,19 +281,6 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                 }
             }
 
-            if (item.unitPrice) {
-                const tierByPrice = priceTiers.find(
-                    (t: any) => Number(t.salePrice) === Number(item.unitPrice)
-                );
-                if (tierByPrice) {
-                    setValue(`items.${index}.priceTierId` as any, tierByPrice.id, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                    });
-                    return;
-                }
-            }
-
             if (priceTiers.length === 1) {
                 setValue(`items.${index}.priceTierId` as any, priceTiers[0].id, {
                     shouldDirty: true,
@@ -199,13 +291,14 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                     shouldValidate: true,
                 });
             } else if (priceTiers.length > 1) {
+                const defaultTier = priceTiers.find((t: any) => t.isDefault) || priceTiers[0];
                 setValue(`items.${index}.priceTierId` as any, "", {
                     shouldDirty: true,
                     shouldValidate: true,
                 });
                 setValue(
                     `items.${index}.unitPrice`,
-                    Number(product.salePrice || priceTiers[0]?.salePrice || 0),
+                    Number(product.salePrice || defaultTier?.salePrice || 0),
                     { shouldDirty: true }
                 );
             } else {
@@ -215,7 +308,7 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                 });
             }
         });
-    }, [watchedItems, selectedCustomerId, customerPrices, allProducts, setValue]);
+    }, [watchedItems, selectedCustomerId, customerPrices, rawProducts, initialData, setValue, hydratedOriginalProductByRowIdRef]);
 
     const handleAdd = () => {
         append({
@@ -236,6 +329,25 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
         } as any);
     };
 
+    // Helper: how many units of a product are already requested by OTHER rows (paid + active FOC)
+    const getUsedByOtherRows = (targetProductId: string, excludeRowIdx: number) => {
+        if (!targetProductId) return 0;
+        return (watchedItems || []).reduce((sum: number, row: any, rIdx: number) => {
+            if (rIdx === excludeRowIdx || !row) return sum;
+            let rowUse = 0;
+            if (row.productId === targetProductId) {
+                rowUse += Number(row.paidQty || 0);
+            }
+            if (row.hasOffer) {
+                const rowFreeId = row.freeProductId || row.productId;
+                if (rowFreeId === targetProductId) {
+                    rowUse += Number(row.offerQty || 0);
+                }
+            }
+            return sum + rowUse;
+        }, 0);
+    };
+
     return (
         <section>
             <div className="flex items-center gap-2 mb-3 sm:mb-4">
@@ -248,9 +360,9 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
             <div className="space-y-4">
                 {fields.map((field, index) => {
                     const currentItemState: any = watchedItems?.[index] || field;
-                    const selectedProductDetails: any = allProducts.find(
-                        (p: any) => p.id === currentItemState.productId
-                    );
+                    const selectedProductDetails: any =
+                        allActiveProducts.find((p: any) => p.id === currentItemState.productId) ||
+                        rawProducts.find((p: any) => p.id === currentItemState.productId);
 
                     const productTiers: any[] = selectedProductDetails?.priceTiers || [];
                     const savedCustomerPrice = customerPrices.find(
@@ -262,8 +374,19 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                         !savedCustomerPrice?.priceTierId;
 
                     const isOutright = selectedProductDetails?.trackingType === "OUTRIGHT";
-                    const currentStock = selectedProductDetails?.currentStock || 0;
+                    const isTracked = isProductTracked(selectedProductDetails);
+
+                    const rawCurrentStock = Number(selectedProductDetails?.currentStock || 0);
+                    const effectiveStock = isTracked
+                        ? rawCurrentStock +
+                          (originalDeductedByProduct.get(currentItemState.productId) || 0)
+                        : Infinity;
+
                     const paidQty = Number(currentItemState.paidQty) || 0;
+                    const offerQty = currentItemState.hasOffer
+                        ? Number(currentItemState.offerQty) || 0
+                        : 0;
+
                     const emptiesIn = Number(currentItemState.emptiesIn) || 0;
                     const emptiesOut =
                         currentItemState.emptiesOut !== undefined &&
@@ -272,7 +395,7 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                             : 0;
 
                     const selectedReturnableId = currentItemState.returnableProductId;
-                    const selectedContainerAsset = allProducts.find(
+                    const selectedContainerAsset = rawProducts.find(
                         (p: any) => p.id === selectedReturnableId
                     );
                     const containerDepositRate = selectedContainerAsset?.securityDeposit || 0;
@@ -285,7 +408,16 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                         customerReturnableLedger?.currentBalance ?? 0
                     );
 
-                    // 🔥 FIX 1: Calculate how many empties of this same asset are already claimed in OTHER rows
+                    // Match backend: subtract this COMPLETED order's previous net asset exchange
+                    const heldBeforeThisOrder =
+                        initialData?.status === "COMPLETED" && selectedReturnableId
+                            ? Math.max(
+                                  0,
+                                  totalCustomerHeldForAsset -
+                                      (originalNetAssetsByProduct.get(selectedReturnableId) || 0)
+                              )
+                            : totalCustomerHeldForAsset;
+
                     const emptiesInUsedByOtherRows = (watchedItems || []).reduce(
                         (sum: number, otherItem: any, otherIdx: number) => {
                             if (
@@ -299,32 +431,71 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                         0
                     );
 
-                    // Remaining empties this row is allowed to take in
                     const maxCustomerEmpties = Math.max(
                         0,
-                        totalCustomerHeldForAsset - emptiesInUsedByOtherRows
+                        heldBeforeThisOrder - emptiesInUsedByOtherRows
                     );
 
+                    const resolvedFreeProductId =
+                        currentItemState.freeProductId || currentItemState.productId;
                     const isSameFreeProduct =
                         !currentItemState.freeProductId ||
                         currentItemState.freeProductId === currentItemState.productId;
+
                     const freeProductDetails: any = isSameFreeProduct
                         ? selectedProductDetails
-                        : allProducts.find((p: any) => p.id === currentItemState.freeProductId);
-                    const freeStock = freeProductDetails?.currentStock || 0;
-                    const offerQty = Number(currentItemState.offerQty) || 0;
+                        : rawProducts.find((p: any) => p.id === currentItemState.freeProductId);
 
-                    let remainingPaidStock = currentStock - paidQty;
-                    let remainingFreeStock = freeStock - offerQty;
+                    const isFreeTracked = isProductTracked(freeProductDetails);
+                    const freeEffectiveStock = isFreeTracked
+                        ? Number(freeProductDetails?.currentStock || 0) +
+                          (originalDeductedByProduct.get(resolvedFreeProductId) || 0)
+                        : Infinity;
 
-                    if (isSameFreeProduct) {
-                        const totalRequested = paidQty + offerQty;
-                        remainingPaidStock = currentStock - totalRequested;
-                        remainingFreeStock = remainingPaidStock;
-                    }
+                    const mainUsedByOtherRows = isTracked
+                        ? getUsedByOtherRows(currentItemState.productId, index)
+                        : 0;
 
-                    const isOutOfStock = remainingPaidStock < 0;
-                    const isFreeOutOfStock = remainingFreeStock < 0;
+                    const freeUsedByOtherRows =
+                        isFreeTracked && !isSameFreeProduct
+                            ? getUsedByOtherRows(resolvedFreeProductId, index)
+                            : 0;
+
+                    const remainingPaidStock = isTracked
+                        ? isSameFreeProduct
+                            ? effectiveStock - mainUsedByOtherRows - (paidQty + offerQty)
+                            : effectiveStock - mainUsedByOtherRows - paidQty
+                        : Infinity;
+
+                    const remainingFreeStock = isFreeTracked
+                        ? isSameFreeProduct
+                            ? remainingPaidStock
+                            : freeEffectiveStock - freeUsedByOtherRows - offerQty
+                        : Infinity;
+
+                    const maxPaidQty = isTracked
+                        ? Math.max(
+                              0,
+                              isSameFreeProduct
+                                  ? effectiveStock - mainUsedByOtherRows - offerQty
+                                  : effectiveStock - mainUsedByOtherRows
+                          )
+                        : undefined;
+
+                    const maxFreeQty = isFreeTracked
+                        ? Math.max(
+                              0,
+                              isSameFreeProduct
+                                  ? effectiveStock - mainUsedByOtherRows - paidQty
+                                  : freeEffectiveStock - freeUsedByOtherRows
+                          )
+                        : undefined;
+
+                    const isOutOfStock = isTracked && remainingPaidStock < 0;
+                    const isFreeOutOfStock =
+                        Boolean(currentItemState.hasOffer) &&
+                        isFreeTracked &&
+                        remainingFreeStock < 0;
 
                     const deficit = Math.max(0, emptiesOut - emptiesIn);
                     const showDepositWarning =
@@ -340,7 +511,7 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                         <div
                             key={field.id}
                             className={`p-3 sm:p-4 border rounded-2xl transition-colors space-y-4 ${
-                                isOutOfStock
+                                isOutOfStock || isFreeOutOfStock
                                     ? "bg-rose-50/30 border-rose-200"
                                     : "bg-white border-slate-200/80 shadow-xs"
                             }`}
@@ -374,35 +545,53 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                                     </div>
                                                 </div>
 
-                                                <span
-                                                    className={`shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider text-white shadow-sm ${
-                                                        opt.trackingType === "RETURNABLE"
-                                                            ? "bg-purple-500"
-                                                            : "bg-indigo-500"
-                                                    }`}
-                                                >
-                                                    {opt.trackingType}
-                                                </span>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    {opt.trackStock === false && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                                                            <InfinityIcon className="h-2.5 w-2.5" />
+                                                            Untracked
+                                                        </span>
+                                                    )}
+                                                    <span
+                                                        className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider text-white shadow-sm ${
+                                                            opt.trackingType === "RETURNABLE"
+                                                                ? "bg-purple-500"
+                                                                : "bg-indigo-500"
+                                                        }`}
+                                                    >
+                                                        {opt.trackingType}
+                                                    </span>
+                                                </div>
                                             </div>
                                         )}
                                     />
-                                    {selectedProductDetails && (
-                                        <span
-                                            className={`mt-1.5 pl-1 text-[11px] font-bold flex items-center gap-1 ${
-                                                isOutOfStock
-                                                    ? "text-rose-600"
-                                                    : remainingPaidStock <=
-                                                      (selectedProductDetails.lowStockThreshold || 0)
-                                                    ? "text-amber-500"
-                                                    : "text-emerald-600"
-                                            }`}
-                                        >
-                                            {isOutOfStock && <AlertCircle className="h-3 w-3 shrink-0" />}
-                                            {isOutOfStock
-                                                ? "Stock Exceeded!"
-                                                : `Stock Left: ${remainingPaidStock} ( ${scale} )`}
-                                        </span>
-                                    )}
+
+                                    {selectedProductDetails &&
+                                        (!isTracked ? (
+                                            <span className="mt-1.5 pl-1 text-[11px] font-bold flex items-center gap-1 text-amber-600">
+                                                <InfinityIcon className="h-3.5 w-3.5 shrink-0" />
+                                                Untracked (No stock limit)
+                                            </span>
+                                        ) : (
+                                            <span
+                                                className={`mt-1.5 pl-1 text-[11px] font-bold flex items-center gap-1 ${
+                                                    isOutOfStock
+                                                        ? "text-rose-600"
+                                                        : remainingPaidStock <=
+                                                            (selectedProductDetails.lowStockThreshold ||
+                                                                0)
+                                                          ? "text-amber-500"
+                                                          : "text-emerald-600"
+                                                }`}
+                                            >
+                                                {isOutOfStock && (
+                                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                                )}
+                                                {isOutOfStock
+                                                    ? "Stock Exceeded!"
+                                                    : `Stock Left: ${remainingPaidStock} ( ${scale} )`}
+                                            </span>
+                                        ))}
                                 </div>
 
                                 {/* Paid Qty */}
@@ -411,7 +600,7 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                         label="Paid Qty"
                                         name={`items.${index}.paidQty`}
                                         min={1}
-                                        max={isSameFreeProduct ? currentStock - offerQty : currentStock}
+                                        max={maxPaidQty}
                                     />
                                 </div>
 
@@ -421,17 +610,25 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                         FOC
                                     </span>
                                     <Switch
-                                        checked={currentItemState.hasOffer}
+                                        checked={Boolean(currentItemState.hasOffer)}
                                         onCheckedChange={(val) => {
-                                            setValue(`items.${index}.hasOffer`, val);
-                                            if (val && !currentItemState.freeProductId) {
-                                                setValue(
-                                                    `items.${index}.freeProductId`,
-                                                    currentItemState.productId
-                                                );
+                                            setValue(`items.${index}.hasOffer`, val, {
+                                                shouldDirty: true,
+                                            });
+                                            if (val) {
+                                                if (!currentItemState.freeProductId) {
+                                                    setValue(
+                                                        `items.${index}.freeProductId`,
+                                                        currentItemState.productId
+                                                    );
+                                                }
+                                            } else {
+                                                setValue(`items.${index}.offerQty`, 0, {
+                                                    shouldDirty: true,
+                                                });
                                             }
                                         }}
-                                        disabled={currentStock <= 0}
+                                        disabled={!selectedProductDetails}
                                     />
                                 </div>
 
@@ -474,7 +671,10 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
 
                                             {initialData && Boolean(selectedReturnableId) && (
                                                 <div className="text-[10px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200 leading-tight font-medium">
-                                                    <strong>Adjustment Note:</strong> Empties Out/In reflect the original transaction. Changing these will re-sync the customer&apos;s held container balance.
+                                                    <strong>Adjustment Note:</strong> Empties Out/In
+                                                    reflect the original transaction. Changing these
+                                                    will re-sync the customer&apos;s held container
+                                                    balance.
                                                 </div>
                                             )}
 
@@ -521,7 +721,8 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                         <div className="flex items-center gap-1.5">
                                             <Tag
                                                 className={`h-3.5 w-3.5 shrink-0 ${
-                                                    isFirstTimeProduct && !currentItemState.priceTierId
+                                                    isFirstTimeProduct &&
+                                                    !currentItemState.priceTierId
                                                         ? "text-amber-600"
                                                         : "text-sky-600"
                                                 }`}
@@ -533,7 +734,8 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
 
                                         {savedCustomerPrice?.priceTierId ? (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
-                                                {currentItemState.priceTierId === savedCustomerPrice.priceTierId
+                                                {currentItemState.priceTierId ===
+                                                savedCustomerPrice.priceTierId
                                                     ? "Previous Customer Rate Applied"
                                                     : "Updating Customer Rate on Save"}
                                             </span>
@@ -546,7 +748,8 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
 
                                     <div className="flex flex-wrap gap-2">
                                         {productTiers.map((tier: any) => {
-                                            const isSelected = currentItemState.priceTierId === tier.id;
+                                            const isSelected =
+                                                currentItemState.priceTierId === tier.id;
                                             const isSavedDefault =
                                                 savedCustomerPrice?.priceTierId === tier.id;
 
@@ -558,12 +761,18 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                                         setValue(
                                                             `items.${index}.priceTierId` as any,
                                                             tier.id,
-                                                            { shouldDirty: true, shouldValidate: true }
+                                                            {
+                                                                shouldDirty: true,
+                                                                shouldValidate: true,
+                                                            }
                                                         );
                                                         setValue(
                                                             `items.${index}.unitPrice`,
                                                             Number(tier.salePrice),
-                                                            { shouldDirty: true, shouldValidate: true }
+                                                            {
+                                                                shouldDirty: true,
+                                                                shouldValidate: true,
+                                                            }
                                                         );
                                                     }}
                                                     className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
@@ -575,7 +784,9 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                                     <span>{tier.title || "Tier"}</span>
                                                     <span
                                                         className={`text-[11px] font-extrabold ${
-                                                            isSelected ? "text-sky-100" : "text-sky-600"
+                                                            isSelected
+                                                                ? "text-sky-100"
+                                                                : "text-sky-600"
                                                         }`}
                                                     >
                                                         Rs {Number(tier.salePrice).toLocaleString()}
@@ -623,21 +834,38 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                                                 (Rs {opt.price})
                                                             </span>
                                                         </span>
-                                                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider text-white shadow-sm bg-indigo-500">
-                                                            {opt.trackingType}
-                                                        </span>
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            {opt.trackStock === false && (
+                                                                <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase bg-amber-100 text-amber-800">
+                                                                    Untracked
+                                                                </span>
+                                                            )}
+                                                            <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider text-white shadow-sm bg-indigo-500">
+                                                                {opt.trackingType}
+                                                            </span>
+                                                        </div>
                                                     </div>
                                                 )}
                                             />
-                                            {freeProductDetails && (
-                                                <span
-                                                    className={`block text-[10px] font-bold ${
-                                                        isFreeOutOfStock ? "text-rose-500" : "text-emerald-600"
-                                                    }`}
-                                                >
-                                                    Stock Available: {remainingFreeStock}
-                                                </span>
-                                            )}
+                                            {freeProductDetails &&
+                                                (!isFreeTracked ? (
+                                                    <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600">
+                                                        <InfinityIcon className="h-3 w-3 shrink-0" />
+                                                        Untracked (No stock limit)
+                                                    </span>
+                                                ) : (
+                                                    <span
+                                                        className={`block text-[10px] font-bold ${
+                                                            isFreeOutOfStock
+                                                                ? "text-rose-500"
+                                                                : "text-emerald-600"
+                                                        }`}
+                                                    >
+                                                        {isFreeOutOfStock
+                                                            ? "Free Item Stock Exceeded!"
+                                                            : `Stock Available: ${remainingFreeStock}`}
+                                                    </span>
+                                                ))}
                                         </div>
                                     </div>
 
@@ -649,7 +877,7 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                             type="number"
                                             name={`items.${index}.offerQty`}
                                             min={0}
-                                            max={isSameFreeProduct ? currentStock - paidQty : freeStock}
+                                            max={maxFreeQty}
                                             className={`text-center font-bold ${
                                                 isFreeOutOfStock
                                                     ? "bg-rose-100 border-rose-300 text-rose-700"
@@ -678,17 +906,22 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                         <div className="flex-1 min-w-0">
                                             <p
                                                 className={`text-[13px] font-extrabold ${
-                                                    isDepositCharged ? "text-emerald-800" : "text-amber-800"
+                                                    isDepositCharged
+                                                        ? "text-emerald-800"
+                                                        : "text-amber-800"
                                                 }`}
                                             >
                                                 Deficit: {deficit} Missing Container(s)
                                             </p>
                                             <p
                                                 className={`text-[10px] font-medium leading-tight mt-0.5 ${
-                                                    isDepositCharged ? "text-emerald-600" : "text-amber-700"
+                                                    isDepositCharged
+                                                        ? "text-emerald-600"
+                                                        : "text-amber-700"
                                                 }`}
                                             >
-                                                Deposit Required: Rs {calculatedDepositNeeded.toLocaleString()} (@ Rs{" "}
+                                                Deposit Required: Rs{" "}
+                                                {calculatedDepositNeeded.toLocaleString()} (@ Rs{" "}
                                                 {containerDepositRate}/ea)
                                             </p>
                                         </div>
@@ -714,7 +947,10 @@ const SelectProduct = ({ branchId, initialData }: Props) => {
                                             className="w-full sm:w-auto bg-amber-500 hover:bg-amber-600 text-white text-[10px] h-9 sm:h-8 shrink-0 shadow-sm cursor-pointer"
                                             onClick={() => {
                                                 setValue(`items.${index}.isDepositCharged`, true);
-                                                setValue(`items.${index}.chargedDeposit`, calculatedDepositNeeded);
+                                                setValue(
+                                                    `items.${index}.chargedDeposit`,
+                                                    calculatedDepositNeeded
+                                                );
                                             }}
                                         >
                                             Charge Rs {calculatedDepositNeeded}
