@@ -43,36 +43,38 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
     const defaultPriceTiers =
         initialValues?.priceTiers && initialValues.priceTiers.length > 0
             ? initialValues.priceTiers.map((t: any) => ({
-                  ...(t.id ? { id: t.id } : {}),
-                  title: t.title || "Standard",
-                  unitCost: Number(t.unitCost ?? 0),
-                  salePrice: Number(t.salePrice ?? 0),
-                  isDefault: Boolean(t.isDefault),
-                  isActive: t.isActive ?? true,
-              }))
+                ...(t.id ? { id: t.id } : {}),
+                title: t.title || "Standard",
+                unitCost: Number(t.unitCost ?? 0),
+                salePrice: Number(t.salePrice ?? 0),
+                isDefault: Boolean(t.isDefault),
+                isActive: t.isActive ?? true,
+            }))
             : [
-                  {
-                      title: "Standard",
-                      unitCost: Number(initialValues?.unitCost ?? 0),
-                      salePrice: Number(initialValues?.salePrice ?? 0),
-                      isDefault: true,
-                      isActive: true,
-                  },
-              ];
+                {
+                    title: "Standard",
+                    unitCost: Number(initialValues?.unitCost ?? 0),
+                    salePrice: Number(initialValues?.salePrice ?? 0),
+                    isDefault: true,
+                    isActive: true,
+                },
+            ];
 
     // Cleanly map initial recipeIngredients (strip childItem relation object & parentItemId)
     const defaultRecipeIngredients =
         initialValues?.recipeIngredients && initialValues.recipeIngredients.length > 0
             ? initialValues.recipeIngredients.map((ri: any) => ({
-                  childItemId: ri.childItemId,
-                  quantity: Number(ri.quantity ?? 1),
-              }))
+                childItemId: ri.childItemId,
+                quantity: Number(ri.quantity ?? 1),
+            }))
             : [];
 
     const initialTrackStock =
-        initialValues?.trackStock !== undefined
-            ? Boolean(initialValues.trackStock)
-            : initialValues?.category !== "SERVICE";
+        initialValues?.trackingType === "RETURNABLE"
+            ? true
+            : initialValues?.trackStock !== undefined
+                ? Boolean(initialValues.trackStock)
+                : initialValues?.category !== "SERVICE";
 
     // Initialize ONLY valid form fields (never spread raw initialValues)
     const form = useAppForm(createItemSchema, {
@@ -100,7 +102,10 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
     const itemType = (watch("trackingType") || "OUTRIGHT") as "RETURNABLE" | "OUTRIGHT";
 
     const handleFormSubmit = (formData: CreateItemFormData) => {
-        const isTracked = formData.category !== "SERVICE" && Boolean(formData.trackStock);
+        const isTracked =
+            formData.trackingType === "RETURNABLE"
+                ? true
+                : formData.category !== "SERVICE" && Boolean(formData.trackStock);
 
         const cleanPayload = {
             name: formData.name.trim(),
@@ -124,9 +129,9 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
             })),
             recipeIngredients: formData.hasRecipe
                 ? (formData.recipeIngredients || []).map((ri) => ({
-                      childItemId: ri.childItemId,
-                      quantity: Number(ri.quantity),
-                  }))
+                    childItemId: ri.childItemId,
+                    quantity: Number(ri.quantity),
+                }))
                 : [],
         };
 
