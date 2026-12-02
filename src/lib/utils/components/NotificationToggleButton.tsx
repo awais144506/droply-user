@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, BellRing } from "lucide-react";
+import { Bell, BellOff } from "lucide-react";
 import {
     enablePwaNotifications,
     getNotificationStatus,
@@ -12,7 +12,7 @@ import {
 } from "@/lib/utils/functions/pwa-notifications";
 
 export function NotificationToggleButton() {
-    const [status, setStatus] = useState<NotificationSupportStatus>("default");
+    const [status, setStatus] = useState<NotificationSupportStatus | null>(null);
 
     useEffect(() => {
         setStatus(getNotificationStatus());
@@ -31,16 +31,6 @@ export function NotificationToggleButton() {
             return;
         }
 
-        if (status === "granted") {
-            // Send a quick test alert to verify sound/banner
-            await showPwaNotification({
-                title: "Droply Alerts Active",
-                body: "You will be notified here when new customer orders arrive.",
-                url: "/app",
-            });
-            return;
-        }
-
         const result = await enablePwaNotifications();
         setStatus(result);
 
@@ -53,9 +43,10 @@ export function NotificationToggleButton() {
         }
     };
 
-    if (status === "unsupported") return null;
+    if (!status || status === "unsupported" || status === "granted") {
+        return null;
+    }
 
-    const isGranted = status === "granted";
     const isDenied = status === "denied";
 
     return (
@@ -63,25 +54,17 @@ export function NotificationToggleButton() {
             type="button"
             onClick={handleClick}
             title={
-                isGranted
-                    ? "Notifications On (click to test)"
-                    : isDenied
-                      ? "Notifications Blocked in Browser Settings"
-                      : "Enable Order Notifications"
+                isDenied
+                    ? "Notifications Blocked in Browser Settings"
+                    : "Enable Order Notifications"
             }
             className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
-                isGranted
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                    : isDenied
-                      ? "bg-rose-50 text-rose-600 border-rose-200"
-                      : "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
+                isDenied
+                    ? "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
+                    : "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
             }`}
         >
-            {isGranted ? (
-                <>
-                    <BellRing className="h-3.5 w-3.5 shrink-0" />
-                </>
-            ) : isDenied ? (
+            {isDenied ? (
                 <>
                     <BellOff className="h-3.5 w-3.5 shrink-0" />
                     <span className="hidden sm:inline">Blocked</span>
