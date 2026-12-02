@@ -12,7 +12,7 @@ import { ShoppingCart } from "lucide-react";
 export default function NewOrderRequests() {
     const { branchId } = useRole();
     const searchParams = useSearchParams();
-    
+
     const search = searchParams.get("search") || undefined;
     const rawStatus = searchParams.get("status") || "PENDING";
     const status = rawStatus === "ALL" ? undefined : rawStatus;
@@ -22,7 +22,11 @@ export default function NewOrderRequests() {
         branchId,
         search,
         status,
-        date
+        date,
+        {
+            refetchInterval: 20_000,
+            refetchIntervalInBackground: true
+        }
     );
 
     if (isLoading) return <Loading text="Loading Order Requests..." />;

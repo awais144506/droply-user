@@ -8,7 +8,11 @@ import { customerRequestKeys } from "./keys";
 const API = "/request/user";
 
 
-export const useCustomerRequests = (branchId?: string, search?: string, status?: string, date?: string) => {
+export const useCustomerRequests = (branchId?: string, search?: string, status?: string, date?: string,
+    options?: {
+        refetchInterval?: number | false;
+        refetchIntervalInBackground?: boolean;
+    }) => {
     return useQuery({
         queryKey: customerRequestKeys.list(branchId, search, status, date),
         queryFn: async (): Promise<CustomerOrderRequest[]> => {
@@ -21,7 +25,8 @@ export const useCustomerRequests = (branchId?: string, search?: string, status?:
             });
         },
         enabled: !!branchId,
-        refetchInterval: 1000 * 60 * 2,
+        refetchInterval: options?.refetchInterval ?? false,
+        refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
     });
 };
 
