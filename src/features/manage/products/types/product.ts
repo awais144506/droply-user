@@ -1,22 +1,22 @@
 import { ActivityLog } from "@/types/ActivityLog";
 
-export type CategoryType = 
-    | "FINISHED_GOOD" 
-    | "RAW_MATERIAL" 
-    | "TRADE" 
-    | "PACKAGING" 
-    | "EQUIPMENT" 
+export type CategoryType =
+    | "FINISHED_GOOD"
+    | "RAW_MATERIAL"
+    | "TRADE"
+    | "PACKAGING"
+    | "EQUIPMENT"
     | "SERVICE";
 
 export type TrackingType = "OUTRIGHT" | "RETURNABLE";
 
-export type UnitOfMeasureType = 
-    | "PIECE" 
-    | "KG" 
-    | "GRAM" 
-    | "LITER" 
-    | "MILLILITER" 
-    | "PACK" 
+export type UnitOfMeasureType =
+    | "PIECE"
+    | "KG"
+    | "GRAM"
+    | "LITER"
+    | "MILLILITER"
+    | "PACK"
     | "CARTON";
 
 export interface ProductPriceTier {
@@ -62,6 +62,7 @@ export interface ProductItem {
     hasRecipe: boolean;
     isActive: boolean;
     createdAt: string;
+    trackStock: boolean;
     updatedAt: string;
     unitCost?: number;
     salePrice?: number;
@@ -93,6 +94,7 @@ export interface ProductList {
     lowStockThreshold: number;
     hasRecipe: boolean;
     isActive: boolean;
+    trackStock: boolean;
     unitCost: number;
     salePrice: number;
     profitMargin: number;
@@ -101,6 +103,7 @@ export interface ProductList {
         childItemId: string;
         quantity: number;
         childItem: {
+            trackStock: boolean;
             name: string;
             currentStock: number;
             unitOfMeasure: UnitOfMeasureType;

@@ -9,24 +9,33 @@ import {
   Search,
   Pin,
   X,
-  MousePointerClick
+  MousePointerClick,
+  Infinity as InfinityIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { QuickSaleProduct, CartItem } from "../../types/quicksale";
+import { QuickSaleProduct, CartItem, QuickSaleRecord } from "../../types/quicksale";
+import { isQuickSaleProductUntracked } from "../product-selection-checkout";
 
 type Props = {
   products: QuickSaleProduct[];
   isLoading: boolean;
   cart: CartItem[];
   handleAddProduct: (product: QuickSaleProduct) => void;
+  editingSale?: QuickSaleRecord | null;
 };
 
 const PINNED_STORAGE_KEY = "pos_pinned_product_ids";
 
-const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => {
+const ProductList = ({
+  products,
+  isLoading,
+  handleAddProduct,
+  cart,
+  editingSale,
+}: Props) => {
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [customName, setCustomName] = useState("");
@@ -87,14 +96,16 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
       id: `custom-${Date.now()}`,
       name: customName.trim(),
       price: priceNum,
-      stock: 999999,
+      stock: 0,
+      trackStock: false,
       trackingType: "UNTRACKED",
       unit: "PIECE",
-      priceTiers: []
+      priceTiers: [],
     });
     setCustomName("");
     setCustomPrice("");
   };
+
   return (
     <div className="space-y-4 sm:space-y-5 min-w-0">
       {/* Main Product Grid Card */}
@@ -150,16 +161,18 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                   const inCart = cart.find((i) => i.id === product.id);
                   const inCartQty = inCart?.qty || 0;
                   const isPinned = pinnedIds.includes(product.id);
+                  const isUntracked = isQuickSaleProductUntracked(product);
 
-                  const isUntracked =
-                    product.trackingType === "UNTRACKED" ||
-                    product.trackingType === "NONE" ||
-                    product.stock === null ||
-                    product.stock === undefined;
+                  const originalQtyInReceipt =
+                    editingSale?.items
+                      .filter((i) => i.productId === product.id)
+                      .reduce((sum, i) => sum + Number(i.quantity || 0), 0) || 0;
 
+                  const effectiveStock = Number(product.stock || 0) + originalQtyInReceipt;
                   const remainingStock = isUntracked
                     ? Infinity
-                    : Math.max(0, product.stock - inCartQty);
+                    : Math.max(0, effectiveStock - inCartQty);
+
                   const isOutOfStock = !isUntracked && remainingStock <= 0;
                   const isLowStock =
                     !isUntracked &&
@@ -190,10 +203,7 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                       tabIndex={isOutOfStock ? -1 : 0}
                       onClick={() => !isOutOfStock && handleAddProduct(product)}
                       onKeyDown={(e) => {
-                        if (
-                          !isOutOfStock &&
-                          (e.key === "Enter" || e.key === " ")
-                        ) {
+                        if (!isOutOfStock && (e.key === "Enter" || e.key === " ")) {
                           e.preventDefault();
                           handleAddProduct(product);
                         }
@@ -226,14 +236,16 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
                               type="button"
                               onClick={(e) => togglePinProduct(e, product.id)}
                               title={isPinned ? "Unpin product" : "Pin to top"}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${isPinned
-                                ? "text-sky-600 bg-sky-100/80 hover:bg-sky-200/70 opacity-100"
-                                : "text-slate-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-slate-600 hover:bg-slate-100"
-                                }`}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                isPinned
+                                  ? "text-sky-600 bg-sky-100/80 hover:bg-sky-200/70 opacity-100"
+                                  : "text-slate-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-slate-600 hover:bg-slate-100"
+                              }`}
                             >
                               <Pin
-                                className={`h-3.5 w-3.5 ${isPinned ? "fill-sky-600 rotate-45" : ""
-                                  }`}
+                                className={`h-3.5 w-3.5 ${
+                                  isPinned ? "fill-sky-600 rotate-45" : ""
+                                }`}
                               />
                             </button>
                           </div>
@@ -241,24 +253,25 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
 
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isUntracked ? (
-                            <span className="inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/80">
+                              <InfinityIcon className="h-3 w-3 text-amber-600 shrink-0" />
                               Untracked
                             </span>
                           ) : (
                             <span
-                              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${isOutOfStock
-                                ? "bg-rose-100 text-rose-700 border border-rose-200"
-                                : isLowStock
-                                  ? "bg-amber-100 text-amber-800 border border-amber-300/70"
-                                  : "bg-slate-100 text-slate-600"
-                                }`}
+                              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                isOutOfStock
+                                  ? "bg-rose-100 text-rose-700 border border-rose-200"
+                                  : isLowStock
+                                    ? "bg-amber-100 text-amber-800 border border-amber-300/70"
+                                    : "bg-slate-100 text-slate-600"
+                              }`}
                             >
                               {(isLowStock || isOutOfStock) && (
                                 <AlertTriangle
-                                  className={`h-2.5 w-2.5 shrink-0 ${isOutOfStock
-                                    ? "text-rose-600"
-                                    : "text-amber-600"
-                                    }`}
+                                  className={`h-2.5 w-2.5 shrink-0 ${
+                                    isOutOfStock ? "text-rose-600" : "text-amber-600"
+                                  }`}
                                 />
                               )}
                               <span>
@@ -273,12 +286,13 @@ const ProductList = ({ products, isLoading, handleAddProduct, cart }: Props) => 
 
                       <div className="mt-3 pt-2 border-t border-slate-100/80 flex flex-wrap items-baseline justify-between gap-1 w-full min-w-0">
                         <span
-                          className={`text-xs sm:text-sm font-extrabold wrap-break-word ${isOutOfStock
-                            ? "text-rose-700"
-                            : isLowStock
-                              ? "text-amber-700"
-                              : "text-sky-700"
-                            }`}
+                          className={`text-xs sm:text-sm font-extrabold wrap-break-word ${
+                            isOutOfStock
+                              ? "text-rose-700"
+                              : isLowStock
+                                ? "text-amber-700"
+                                : "text-sky-700"
+                          }`}
                         >
                           Rs. {Number(product.price).toLocaleString()}
                         </span>

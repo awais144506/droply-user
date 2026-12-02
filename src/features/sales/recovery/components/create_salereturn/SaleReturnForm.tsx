@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { FormProvider, useFieldArray, useWatch } from "react-hook-form";
 import {
@@ -17,6 +17,8 @@ import {
     FileText,
     Layers,
     Sparkles,
+    Lock,
+    Infinity as InfinityIcon,
 } from "lucide-react";
 
 import { useAppForm } from "@/lib/hooks/use-app-form";
@@ -48,7 +50,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
     const router = useRouter();
     const { createSaleReturn } = useMutateRecovery();
 
-    // 1. Fetch Branch Customers, Products (for Recipe BOM), & Existing Returns
+    // 1. Fetch Branch Customers, Products (for Recipe BOM & trackStock), & Existing Returns
     const { data: customerData, isLoading: isCustomersLoading } = useCustomers(branchId);
     const { data: productData } = useProducts(branchId);
     const { data: recoveryData } = useRecoveries(branchId);
@@ -71,7 +73,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
         name: "items",
     });
 
-    // 3. Watch Form State (Wrapped in useMemo to fix React Hook dependency warning)
+    // 3. Watch Form State
     const selectedCustomerId = useWatch({ control, name: "customerId" });
     const selectedOrderId = useWatch({ control, name: "orderId" });
     const rawWatchedItems = useWatch({ control, name: "items" });
@@ -80,7 +82,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
         useWatch({ control, name: "depositRefunded" }) || 0
     );
 
-    // 4. Fetch Detailed Customer (which includes customer.orders!)
+    // 4. Fetch Detailed Customer (which includes customer.orders)
     const { data: detailedCustomer, isLoading: isCustomerDetailLoading } = useCustomer(
         selectedCustomerId || ""
     );
@@ -96,7 +98,6 @@ const SaleReturnForm = ({ branchId }: Props) => {
         return rawOrders
             .filter((order) => order.status === "COMPLETED")
             .map((order) => {
-                // Find any previous sale returns already filed against this order
                 const orderReturns = allSaleReturns.filter(
                     (sr) => sr.orderId === order.id
                 );
@@ -116,19 +117,38 @@ const SaleReturnForm = ({ branchId }: Props) => {
                         Number(li.paidQuantity || 0) - alreadyReturned
                     );
 
+                    const trackStock =
+                        fullProduct?.trackStock ?? li.product?.trackStock ?? true;
+
                     // Map recipe ingredients with full child product details from allProducts
                     const rawRecipe = fullProduct?.recipeIngredients || [];
                     const enrichedRecipe = rawRecipe.map((ri: any) => {
                         const childProduct = allProducts.find(
                             (p) => p.id === ri.childItemId
                         );
+                        const childTrackStock =
+                            childProduct?.trackStock ??
+                            ri.childItem?.trackStock ??
+                            true;
+
                         return {
                             ...ri,
-                            childItem: ri.childItem || {
+                            childItem: {
+                                ...(ri.childItem || {}),
                                 id: ri.childItemId,
-                                name: childProduct?.name || "Raw Material",
-                                unitOfMeasure: childProduct?.unitOfMeasure || "PIECE",
-                                trackingType: childProduct?.trackingType || "OUTRIGHT",
+                                name:
+                                    ri.childItem?.name ||
+                                    childProduct?.name ||
+                                    "Raw Material",
+                                unitOfMeasure:
+                                    ri.childItem?.unitOfMeasure ||
+                                    childProduct?.unitOfMeasure ||
+                                    "PIECE",
+                                trackingType:
+                                    ri.childItem?.trackingType ||
+                                    childProduct?.trackingType ||
+                                    "OUTRIGHT",
+                                trackStock: childTrackStock,
                             },
                         };
                     });
@@ -143,6 +163,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                 li.product?.name ||
                                 fullProduct?.name ||
                                 "Product",
+                            trackStock,
                             hasRecipe: Boolean(fullProduct?.hasRecipe),
                             trackingType: fullProduct?.trackingType || "OUTRIGHT",
                             unitOfMeasure: fullProduct?.unitOfMeasure || "PIECE",
@@ -189,8 +210,11 @@ const SaleReturnForm = ({ branchId }: Props) => {
         return eligibleOrders.find((o: any) => o.id === selectedOrderId);
     }, [eligibleOrders, selectedOrderId]);
 
+    const lastPopulatedOrderIdRef = useRef<string | null>(null);
+
     // Reset order & items when customer changes
     useEffect(() => {
+        lastPopulatedOrderIdRef.current = null;
         setValue("orderId", "");
         replace([]);
         setValue("depositRefunded", 0);
@@ -199,9 +223,15 @@ const SaleReturnForm = ({ branchId }: Props) => {
     // Auto-populate order line items & recipe materials when a COMPLETED order is selected
     useEffect(() => {
         if (!selectedOrder) {
+            lastPopulatedOrderIdRef.current = null;
             replace([]);
             return;
         }
+
+        if (lastPopulatedOrderIdRef.current === selectedOrder.id) {
+            return;
+        }
+        lastPopulatedOrderIdRef.current = selectedOrder.id;
 
         const returnableLines = selectedOrder.lineItems.filter(
             (li: any) => Number(li.availableToReturn) > 0
@@ -209,6 +239,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
 
         const mappedItems = returnableLines.map((li: any) => {
             const defaultReturnQty = 1;
+            const isTracked = li.product?.trackStock !== false;
             const hasRecipe = Boolean(li.product?.hasRecipe);
             const recipeIngredients = li.product?.recipeIngredients || [];
 
@@ -217,24 +248,27 @@ const SaleReturnForm = ({ branchId }: Props) => {
                 orderLineItemId: li.id,
                 productId: li.productId,
                 productName: li.product?.name || "Product",
+                trackStock: isTracked,
                 soldQuantity: Number(li.paidQuantity || 0),
                 availableToReturn: Number(li.availableToReturn || 0),
                 unitPrice: Number(li.unitPrice || 0),
                 returnQuantity: defaultReturnQty,
-                goodToStoreQty: defaultReturnQty,
-                wastageQty: 0,
+                goodToStoreQty: isTracked ? defaultReturnQty : 0,
+                wastageQty: isTracked ? 0 : defaultReturnQty,
                 hasRecipe,
                 recipeMaterials: hasRecipe
                     ? recipeIngredients.map((ri: any) => {
                           const expected = Number(ri.quantity || 1) * defaultReturnQty;
+                          const isRmTracked = ri.childItem?.trackStock !== false;
                           return {
                               rawMaterialId: ri.childItemId,
                               rawMaterialName: ri.childItem?.name || "Raw Material",
                               unitOfMeasure: ri.childItem?.unitOfMeasure || "PIECE",
                               trackingType: ri.childItem?.trackingType || "OUTRIGHT",
+                              trackStock: isRmTracked,
                               expectedQuantity: expected,
-                              returnedToStoreQty: expected,
-                              wastageQty: 0,
+                              returnedToStoreQty: isRmTracked ? expected : 0,
+                              wastageQty: isRmTracked ? 0 : expected,
                           };
                       })
                     : [],
@@ -244,13 +278,61 @@ const SaleReturnForm = ({ branchId }: Props) => {
         replace(mappedItems as any);
     }, [selectedOrder, replace]);
 
+    // Keep untracked items locked to goodToStoreQty = 0 & wastageQty = returnQuantity whenever returnQuantity changes
+    useEffect(() => {
+        watchedItems.forEach((item: any, index: number) => {
+            if (!item) return;
+
+            if (item.trackStock === false) {
+                const retQty = Math.max(0, Number(item.returnQuantity || 0));
+                if (Number(item.goodToStoreQty || 0) !== 0) {
+                    setValue(`items.${index}.goodToStoreQty`, 0, {
+                        shouldValidate: true,
+                    });
+                }
+                if (Number(item.wastageQty || 0) !== retQty) {
+                    setValue(`items.${index}.wastageQty`, retQty, {
+                        shouldValidate: true,
+                    });
+                }
+            }
+
+            if (item.hasRecipe && Array.isArray(item.recipeMaterials)) {
+                item.recipeMaterials.forEach((rm: any, rmIndex: number) => {
+                    if (rm?.trackStock === false) {
+                        const expQty = Math.max(0, Number(rm.expectedQuantity || 0));
+                        if (Number(rm.returnedToStoreQty || 0) !== 0) {
+                            setValue(
+                                `items.${index}.recipeMaterials.${rmIndex}.returnedToStoreQty`,
+                                0,
+                                { shouldValidate: true }
+                            );
+                        }
+                        if (Number(rm.wastageQty || 0) !== expQty) {
+                            setValue(
+                                `items.${index}.recipeMaterials.${rmIndex}.wastageQty`,
+                                expQty,
+                                { shouldValidate: true }
+                            );
+                        }
+                    }
+                });
+            }
+        });
+    }, [watchedItems, setValue]);
+
     // Helper: Sync recipe expected quantities when user changes a parent item's returnQuantity
     const handleSyncRecipeQuantities = (index: number, newReturnQty: number) => {
         const item: any = watchedItems[index];
         if (!item) return;
 
-        setValue(`items.${index}.goodToStoreQty`, newReturnQty, { shouldValidate: true });
-        setValue(`items.${index}.wastageQty`, 0, { shouldValidate: true });
+        const isTracked = item.trackStock !== false;
+        setValue(`items.${index}.goodToStoreQty`, isTracked ? newReturnQty : 0, {
+            shouldValidate: true,
+        });
+        setValue(`items.${index}.wastageQty`, isTracked ? 0 : newReturnQty, {
+            shouldValidate: true,
+        });
 
         if (item.hasRecipe && selectedOrder) {
             const originalLine = selectedOrder.lineItems.find(
@@ -260,14 +342,16 @@ const SaleReturnForm = ({ branchId }: Props) => {
 
             const updatedMaterials = recipeIngredients.map((ri: any) => {
                 const expected = Number(ri.quantity || 1) * newReturnQty;
+                const isRmTracked = ri.childItem?.trackStock !== false;
                 return {
                     rawMaterialId: ri.childItemId,
                     rawMaterialName: ri.childItem?.name || "Raw Material",
                     unitOfMeasure: ri.childItem?.unitOfMeasure || "PIECE",
                     trackingType: ri.childItem?.trackingType || "OUTRIGHT",
+                    trackStock: isRmTracked,
                     expectedQuantity: expected,
-                    returnedToStoreQty: expected,
-                    wastageQty: 0,
+                    returnedToStoreQty: isRmTracked ? expected : 0,
+                    wastageQty: isRmTracked ? 0 : expected,
                 };
             });
 
@@ -294,19 +378,21 @@ const SaleReturnForm = ({ branchId }: Props) => {
         if (watchedItems.length === 0) return true;
 
         return watchedItems.some((item: any) => {
+            const isTracked = item?.trackStock !== false;
             const retQty = Number(item?.returnQuantity || 0);
             const maxAvail = Number(item?.availableToReturn || 0);
-            const goodQty = Number(item?.goodToStoreQty || 0);
-            const wasteQty = Number(item?.wastageQty || 0);
+            const goodQty = isTracked ? Number(item?.goodToStoreQty || 0) : 0;
+            const wasteQty = isTracked ? Number(item?.wastageQty || 0) : retQty;
 
             if (retQty <= 0 || retQty > maxAvail) return true;
             if (goodQty + wasteQty !== retQty) return true;
 
             if (item?.hasRecipe && Array.isArray(item.recipeMaterials)) {
                 const badRecipeRow = item.recipeMaterials.some((rm: any) => {
+                    const isRmTracked = rm?.trackStock !== false;
                     const exp = Number(rm?.expectedQuantity || 0);
-                    const store = Number(rm?.returnedToStoreQty || 0);
-                    const waste = Number(rm?.wastageQty || 0);
+                    const store = isRmTracked ? Number(rm?.returnedToStoreQty || 0) : 0;
+                    const waste = isRmTracked ? Number(rm?.wastageQty || 0) : exp;
                     return store + waste !== exp;
                 });
                 if (badRecipeRow) return true;
@@ -325,23 +411,36 @@ const SaleReturnForm = ({ branchId }: Props) => {
     const onSubmit = async (values: SaleReturnFormValues) => {
         if (!canSubmit) return;
 
-        const payloadItems = (values.items || []).map((item: any) => ({
-            orderLineItemId: item.orderLineItemId || undefined,
-            productId: item.productId,
-            returnQuantity: Number(item.returnQuantity),
-            goodToStoreQty: Number(item.goodToStoreQty),
-            wastageQty: Number(item.wastageQty),
-            hasRecipe: Boolean(item.hasRecipe),
-            recipeMaterials:
-                item.hasRecipe && Array.isArray(item.recipeMaterials)
-                    ? item.recipeMaterials.map((rm: any) => ({
-                          rawMaterialId: rm.rawMaterialId,
-                          expectedQuantity: Number(rm.expectedQuantity),
-                          returnedToStoreQty: Number(rm.returnedToStoreQty),
-                          wastageQty: Number(rm.wastageQty),
-                      }))
-                    : undefined,
-        }));
+        const payloadItems = (values.items || []).map((item: any) => {
+            const isTracked = item.trackStock !== false;
+            const retQty = Number(item.returnQuantity);
+
+            return {
+                orderLineItemId: item.orderLineItemId || undefined,
+                productId: item.productId,
+                returnQuantity: retQty,
+                goodToStoreQty: isTracked ? Number(item.goodToStoreQty) : 0,
+                wastageQty: isTracked ? Number(item.wastageQty) : retQty,
+                hasRecipe: Boolean(item.hasRecipe),
+                recipeMaterials:
+                    item.hasRecipe && Array.isArray(item.recipeMaterials)
+                        ? item.recipeMaterials.map((rm: any) => {
+                              const isRmTracked = rm.trackStock !== false;
+                              const expQty = Number(rm.expectedQuantity);
+                              return {
+                                  rawMaterialId: rm.rawMaterialId,
+                                  expectedQuantity: expQty,
+                                  returnedToStoreQty: isRmTracked
+                                      ? Number(rm.returnedToStoreQty)
+                                      : 0,
+                                  wastageQty: isRmTracked
+                                      ? Number(rm.wastageQty)
+                                      : expQty,
+                              };
+                          })
+                        : undefined,
+            };
+        });
 
         await createSaleReturn.mutateAsync({
             customerId: values.customerId,
@@ -364,11 +463,11 @@ const SaleReturnForm = ({ branchId }: Props) => {
                 className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
             >
                 {/* LEFT COLUMN: CUSTOMER, COMPLETED ORDER & RETURN ITEMS */}
-                <div className="lg:col-span-8 space-y-6">
+                <div className="lg:col-span-8 space-y-6 min-w-0">
                     {/* 1. CUSTOMER & COMPLETED ORDER SELECTION */}
-                    <div className="p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
+                    <div className="p-4 sm:p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
                         <div className="flex items-center gap-2">
-                            <User className="h-5 w-5 text-slate-400" />
+                            <User className="h-5 w-5 text-slate-400 shrink-0" />
                             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
                                 1. Select Customer & Completed Order
                             </h3>
@@ -384,8 +483,8 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                 isLoading={isCustomersLoading}
                                 options={customerData?.customerOptions || []}
                                 formatOptionLabel={(opt: any) => (
-                                    <div className="flex items-center justify-between w-full py-0.5 pr-1">
-                                        <div className="flex flex-col truncate mr-2">
+                                    <div className="flex items-center justify-between w-full py-0.5 pr-1 min-w-0">
+                                        <div className="flex flex-col truncate mr-2 min-w-0">
                                             <span className="text-sm font-bold truncate">
                                                 {opt.label}
                                             </span>
@@ -409,10 +508,10 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                     !selectedCustomerId
                                         ? "Select a customer first..."
                                         : isCustomerDetailLoading
-                                        ? "Loading customer orders..."
-                                        : orderOptions.length === 0
-                                        ? "No eligible completed orders"
-                                        : "Select completed order..."
+                                          ? "Loading customer orders..."
+                                          : orderOptions.length === 0
+                                            ? "No eligible completed orders"
+                                            : "Select completed order..."
                                 }
                                 disabled={!selectedCustomerId || orderOptions.length === 0}
                                 isLoading={isCustomerDetailLoading}
@@ -421,10 +520,10 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                 formatOptionLabel={(opt: any) => (
                                     <div className="flex items-center justify-between w-full py-0.5 pr-1">
                                         <div className="flex flex-col">
-                                            <span className="text-sm font-extrabold ">
+                                            <span className="text-sm font-extrabold">
                                                 #{opt.orderCode}
                                             </span>
-                                            <span className="text-[11px] ">
+                                            <span className="text-[11px]">
                                                 {opt.dateStr} • {opt.totalUnitsLeft} returnable unit(s)
                                             </span>
                                         </div>
@@ -439,25 +538,25 @@ const SaleReturnForm = ({ branchId }: Props) => {
                         {/* Customer Ledger Snapshot */}
                         {selectedCustomerId && detailedCustomer && (
                             <div className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 flex flex-wrap items-center justify-between gap-4">
-                                <div>
-                                    <h4 className="text-sm font-extrabold text-slate-900">
+                                <div className="min-w-0">
+                                    <h4 className="text-sm font-extrabold text-slate-900 truncate">
                                         {detailedCustomer.name}
                                     </h4>
                                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-0.5">
                                         <span className="flex items-center gap-1">
-                                            <Phone className="h-3.5 w-3.5 text-slate-400" />
+                                            <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                             {detailedCustomer.phone}
                                         </span>
                                         {detailedCustomer.address && (
                                             <span className="flex items-center gap-1">
-                                                <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                                                <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                                 {detailedCustomer.address}
                                             </span>
                                         )}
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-4">
+                                <div className="flex items-center gap-4 shrink-0">
                                     <div className="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-200/70 text-right">
                                         <span className="block text-[9px] font-extrabold uppercase tracking-wider text-rose-500">
                                             Current Khata
@@ -472,16 +571,16 @@ const SaleReturnForm = ({ branchId }: Props) => {
                     </div>
 
                     {/* 2. ORDER ITEMS & RECIPE RAW MATERIALS BREAKDOWN */}
-                    <div className="p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
-                        <div className="flex items-center justify-between">
+                    <div className="p-4 sm:p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                                <Package className="h-5 w-5 text-slate-400" />
+                                <Package className="h-5 w-5 text-slate-400 shrink-0" />
                                 <div>
                                     <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
                                         2. Returned Products & Stock / Wastage Split
                                     </h3>
                                     <p className="text-xs text-slate-500">
-                                        Specify return quantities and route both finished items and recipe raw materials to live stock or wastage.
+                                        Specify return quantities and route tracked items or recipe raw materials to live stock or wastage.
                                     </p>
                                 </div>
                             </div>
@@ -492,6 +591,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                     variant="outline"
                                     size="sm"
                                     onClick={() => {
+                                        lastPopulatedOrderIdRef.current = null;
                                         setValue("orderId", "");
                                         setTimeout(() => setValue("orderId", selectedOrder.id), 10);
                                     }}
@@ -514,40 +614,51 @@ const SaleReturnForm = ({ branchId }: Props) => {
                             <div className="space-y-5">
                                 {fields.map((field, index) => {
                                     const item: any = watchedItems[index] || field;
+                                    const isTracked = item.trackStock !== false;
                                     const maxAvail = Number(item.availableToReturn || 0);
                                     const retQty = Number(item.returnQuantity || 0);
-                                    const goodQty = Number(item.goodToStoreQty || 0);
-                                    const wasteQty = Number(item.wastageQty || 0);
+                                    const goodQty = isTracked ? Number(item.goodToStoreQty || 0) : 0;
+                                    const wasteQty = isTracked
+                                        ? Number(item.wastageQty || 0)
+                                        : retQty;
                                     const unitPrice = Number(item.unitPrice || 0);
                                     const lineRefund = retQty * unitPrice;
 
                                     const isQtyExceeded = retQty > maxAvail || retQty <= 0;
-                                    const isParentSplitBad = goodQty + wasteQty !== retQty;
+                                    const isParentSplitBad =
+                                        isTracked && goodQty + wasteQty !== retQty;
 
                                     const recipeMaterials: any[] = item.recipeMaterials || [];
 
                                     return (
                                         <div
                                             key={field.id}
-                                            className={`p-5 border rounded-2xl transition-all space-y-4 ${
+                                            className={`p-4 sm:p-5 border rounded-2xl transition-all space-y-4 ${
                                                 isQtyExceeded || isParentSplitBad
                                                     ? "bg-rose-50/20 border-rose-200"
-                                                    : "bg-slate-50/60 border-slate-200/90"
+                                                    : !isTracked
+                                                      ? "bg-amber-50/30 border-amber-200/80"
+                                                      : "bg-slate-50/60 border-slate-200/90"
                                             }`}
                                         >
                                             {/* Parent Product Header */}
                                             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
-                                                <div className="flex items-center gap-2.5">
-                                                    <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 text-xs font-black">
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <span className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 text-xs font-black shrink-0">
                                                         #{index + 1}
                                                     </span>
-                                                    <div>
-                                                        <div className="flex items-center gap-2">
-                                                            <h4 className="text-sm font-extrabold text-slate-900">
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <h4 className="text-sm font-extrabold text-slate-900 truncate">
                                                                 {item.productName}
                                                             </h4>
+                                                            {!isTracked && (
+                                                                <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1 shrink-0">
+                                                                    <InfinityIcon className="h-3 w-3" /> Untracked
+                                                                </span>
+                                                            )}
                                                             {item.hasRecipe && (
-                                                                <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200 flex items-center gap-1">
+                                                                <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200 flex items-center gap-1 shrink-0">
                                                                     <Layers className="h-3 w-3" /> Recipe BOM
                                                                 </span>
                                                             )}
@@ -560,7 +671,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                                     </div>
                                                 </div>
 
-                                                <div className="flex items-center gap-3">
+                                                <div className="flex items-center gap-3 shrink-0">
                                                     <div className="text-right">
                                                         <span className="block text-[10px] font-bold uppercase text-slate-400">
                                                             Item Refund
@@ -594,22 +705,48 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                                     />
                                                 </div>
 
+                                                {/* Safe to Store: Editable only if trackStock === true */}
                                                 <div>
-                                                    <FormNumberStepper
-                                                        name={`items.${index}.goodToStoreQty`}
-                                                        label="Safe to Store (Stock +)"
-                                                        min={0}
-                                                        max={retQty}
-                                                    />
+                                                    {isTracked ? (
+                                                        <FormNumberStepper
+                                                            name={`items.${index}.goodToStoreQty`}
+                                                            label="Safe to Store (Stock +)"
+                                                            min={0}
+                                                            max={retQty}
+                                                        />
+                                                    ) : (
+                                                        <div className="space-y-1.5">
+                                                            <span className="block text-xs font-semibold text-slate-500">
+                                                                Safe to Store (Locked)
+                                                            </span>
+                                                            <div className="h-10 rounded-lg border border-slate-200 bg-slate-100/80 px-3 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-400">
+                                                                <Lock className="h-3.5 w-3.5 shrink-0" />
+                                                                <span>0 (Untracked)</span>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
 
+                                                {/* Wastage: Auto-filled & locked to retQty when untracked */}
                                                 <div>
-                                                    <FormNumberStepper
-                                                        name={`items.${index}.wastageQty`}
-                                                        label="Damaged / Spoiled (Waste)"
-                                                        min={0}
-                                                        max={retQty}
-                                                    />
+                                                    {isTracked ? (
+                                                        <FormNumberStepper
+                                                            name={`items.${index}.wastageQty`}
+                                                            label="Damaged / Spoiled (Waste)"
+                                                            min={0}
+                                                            max={retQty}
+                                                        />
+                                                    ) : (
+                                                        <div className="space-y-1.5">
+                                                            <span className="block text-xs font-semibold text-amber-700">
+                                                                Auto Routed to Waste
+                                                            </span>
+                                                            <div className="h-10 rounded-lg border border-amber-300 bg-amber-100/70 px-3 flex items-center justify-center gap-1.5 text-xs font-extrabold text-amber-800">
+                                                                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+                                                                <span>{retQty} → Waste</span>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
 
@@ -617,12 +754,17 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
                                                 {isParentSplitBad ? (
                                                     <span className="text-rose-600 font-bold flex items-center gap-1">
-                                                        <AlertCircle className="h-3.5 w-3.5" />
+                                                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                                                         Safe to Store ({goodQty}) + Wastage ({wasteQty}) must equal Return Qty ({retQty})
+                                                    </span>
+                                                ) : !isTracked ? (
+                                                    <span className="text-amber-700 font-bold flex items-center gap-1">
+                                                        <InfinityIcon className="h-3.5 w-3.5 shrink-0" />
+                                                        Untracked stock — Safe to Store locked; all {retQty} unit(s) sent directly to Waste
                                                     </span>
                                                 ) : (
                                                     <span className="text-emerald-600 font-bold flex items-center gap-1">
-                                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                                                         Finished Product: +{goodQty} to Stock • {wasteQty} to Wastage
                                                     </span>
                                                 )}
@@ -633,7 +775,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                                         onClick={() => handleSyncRecipeQuantities(index, retQty)}
                                                         className="text-[11px] font-extrabold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-md border border-purple-200 transition-colors flex items-center gap-1 cursor-pointer"
                                                     >
-                                                        <Sparkles className="h-3 w-3" /> Auto-Sync Recipe Materials for {retQty} Qty
+                                                        <Sparkles className="h-3 w-3 shrink-0" /> Auto-Sync Recipe Materials for {retQty} Qty
                                                     </button>
                                                 )}
                                             </div>
@@ -641,9 +783,9 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                             {/* RECIPE RAW MATERIALS BREAKDOWN TABLE */}
                                             {item.hasRecipe && recipeMaterials.length > 0 && (
                                                 <div className="mt-3 p-4 rounded-xl bg-white border border-purple-200/80 space-y-3">
-                                                    <div className="flex items-center justify-between">
+                                                    <div className="flex flex-wrap items-center justify-between gap-1">
                                                         <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
-                                                            <Layers className="h-3.5 w-3.5" />
+                                                            <Layers className="h-3.5 w-3.5 shrink-0" />
                                                             Recipe Raw Materials Breakdown
                                                         </span>
                                                         <span className="text-[11px] text-slate-500">
@@ -653,10 +795,16 @@ const SaleReturnForm = ({ branchId }: Props) => {
 
                                                     <div className="space-y-2.5">
                                                         {recipeMaterials.map((rm: any, rmIndex: number) => {
+                                                            const isRmTracked = rm.trackStock !== false;
                                                             const expQty = Number(rm.expectedQuantity || 0);
-                                                            const rmStore = Number(rm.returnedToStoreQty || 0);
-                                                            const rmWaste = Number(rm.wastageQty || 0);
-                                                            const isRmSplitBad = rmStore + rmWaste !== expQty;
+                                                            const rmStore = isRmTracked
+                                                                ? Number(rm.returnedToStoreQty || 0)
+                                                                : 0;
+                                                            const rmWaste = isRmTracked
+                                                                ? Number(rm.wastageQty || 0)
+                                                                : expQty;
+                                                            const isRmSplitBad =
+                                                                isRmTracked && rmStore + rmWaste !== expQty;
 
                                                             return (
                                                                 <div
@@ -668,7 +816,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                                                     }`}
                                                                 >
                                                                     <div className="sm:col-span-5">
-                                                                        <div className="flex items-center gap-2">
+                                                                        <div className="flex flex-wrap items-center gap-2">
                                                                             <span className="text-xs font-extrabold text-slate-900">
                                                                                 {rm.rawMaterialName}
                                                                             </span>
@@ -698,21 +846,44 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                                                     </div>
 
                                                                     <div className="sm:col-span-3">
-                                                                        <FormNumberStepper
-                                                                            name={`items.${index}.recipeMaterials.${rmIndex}.returnedToStoreQty`}
-                                                                            label="Safe to Store"
-                                                                            min={0}
-                                                                            max={expQty}
-                                                                        />
+                                                                        {isRmTracked ? (
+                                                                            <FormNumberStepper
+                                                                                name={`items.${index}.recipeMaterials.${rmIndex}.returnedToStoreQty`}
+                                                                                label="Safe to Store"
+                                                                                min={0}
+                                                                                max={expQty}
+                                                                            />
+                                                                        ) : (
+                                                                            <div className="space-y-1">
+                                                                                <span className="block text-[11px] font-semibold text-slate-500">
+                                                                                    Safe to Store
+                                                                                </span>
+                                                                                <div className="h-9 rounded-lg border border-slate-200 bg-slate-100 px-2 flex items-center justify-center gap-1 text-xs font-bold text-slate-400">
+                                                                                    <Lock className="h-3 w-3 shrink-0" />
+                                                                                    <span>0</span>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
                                                                     </div>
 
                                                                     <div className="sm:col-span-4">
-                                                                        <FormNumberStepper
-                                                                            name={`items.${index}.recipeMaterials.${rmIndex}.wastageQty`}
-                                                                            label="Send to Wastage"
-                                                                            min={0}
-                                                                            max={expQty}
-                                                                        />
+                                                                        {isRmTracked ? (
+                                                                            <FormNumberStepper
+                                                                                name={`items.${index}.recipeMaterials.${rmIndex}.wastageQty`}
+                                                                                label="Send to Wastage"
+                                                                                min={0}
+                                                                                max={expQty}
+                                                                            />
+                                                                        ) : (
+                                                                            <div className="space-y-1">
+                                                                                <span className="block text-[11px] font-semibold text-amber-700">
+                                                                                    Auto Waste
+                                                                                </span>
+                                                                                <div className="h-9 rounded-lg border border-amber-300 bg-amber-100/70 px-2 flex items-center justify-center gap-1 text-xs font-extrabold text-amber-800">
+                                                                                    <span>{expQty} → Waste</span>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 </div>
                                                             );
@@ -729,10 +900,10 @@ const SaleReturnForm = ({ branchId }: Props) => {
                 </div>
 
                 {/* RIGHT COLUMN: REFUND & KHATA ADJUSTMENT SUMMARY */}
-                <div className="lg:col-span-4 space-y-6 sticky top-6">
-                    <div className="p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
+                <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-6 min-w-0">
+                    <div className="p-4 sm:p-6 bg-white border border-slate-200 rounded-2xl space-y-5 shadow-xs">
                         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                            <Wallet className="h-5 w-5 text-sky-600" />
+                            <Wallet className="h-5 w-5 text-sky-600 shrink-0" />
                             <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wide">
                                 Sale Return Settlement
                             </h3>
@@ -838,7 +1009,7 @@ const SaleReturnForm = ({ branchId }: Props) => {
                                 disabled={!canSubmit || createSaleReturn.isPending}
                                 className="flex-2 h-11 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer flex items-center justify-center gap-2"
                             >
-                                <FileText className="h-4 w-4" />
+                                <FileText className="h-4 w-4 shrink-0" />
                                 {createSaleReturn.isPending
                                     ? "Processing..."
                                     : "Complete Sale Return"}

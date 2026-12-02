@@ -11,6 +11,17 @@ import {
   QuickSaleRecord,
 } from "../types/quicksale";
 
+export const isQuickSaleProductUntracked = (product?: QuickSaleProduct) => {
+  if (!product) return true;
+  if (product.trackStock === false) return true;
+  return (
+    product.trackingType === "UNTRACKED" ||
+    product.trackingType === "NONE" ||
+    product.stock === null ||
+    product.stock === undefined
+  );
+};
+
 type Props = {
   branchId: string;
   staffId: string;
@@ -48,18 +59,16 @@ const ProductSelection = ({
     }
   }, [editingSale]);
 
-  // Add Product to Cart (with Stock Limit Guard that accounts for Edit Mode)
+  // Add Product to Cart (with Stock Limit Guard that respects trackStock & Edit Mode)
   const handleAddProduct = (product: QuickSaleProduct) => {
-    const isUntracked =
-      product.trackingType === "UNTRACKED" ||
-      product.trackingType === "NONE" ||
-      product.stock === null ||
-      product.stock === undefined;
+    const isUntracked = isQuickSaleProductUntracked(product);
 
-    // If editing an existing sale, include the quantity already on that receipt in available stock
     const originalQtyInReceipt =
-      editingSale?.items.find((i) => i.productId === product.id)?.quantity || 0;
-    const effectiveMaxStock = Number(product.stock) + Number(originalQtyInReceipt);
+      editingSale?.items
+        .filter((i) => i.productId === product.id)
+        .reduce((sum, i) => sum + Number(i.quantity || 0), 0) || 0;
+
+    const effectiveMaxStock = Number(product.stock || 0) + originalQtyInReceipt;
 
     const existing = cart.find((item) => item.id === product.id);
     const currentQty = existing?.qty || 0;
@@ -93,17 +102,18 @@ const ProductSelection = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left 7 Columns: Product Catalog & Custom Item Box */}
-      <div className="lg:col-span-7">
+      <div className="lg:col-span-7 min-w-0">
         <ProductList
           products={products}
           isLoading={isLoading}
           handleAddProduct={handleAddProduct}
           cart={cart}
+          editingSale={editingSale}
         />
       </div>
 
       {/* Right 5 Columns: Active Cart Slip & Backend Checkout */}
-      <div className="lg:col-span-5">
+      <div className="lg:col-span-5 min-w-0">
         <ProductCart
           branchId={branchId}
           staffId={staffId}

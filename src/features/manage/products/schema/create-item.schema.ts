@@ -30,7 +30,7 @@ export const createItemSchema = yup.object().shape({
   productCode: yup.string().optional(),
   name: yup.string().min(3, "Item name too short").required("Item name is required"),
   isPublic: yup.boolean().optional(),
-
+  trackStock: yup.boolean().required(),
   category: yup
     .string()
     .oneOf(["FINISHED_GOOD", "RAW_MATERIAL", "TRADE", "EQUIPMENT", "PACKAGING", "SERVICE"])
@@ -52,6 +52,7 @@ export const createItemSchema = yup.object().shape({
     .of(priceTierSchema)
     .min(1, "At least one price tier is required")
     .required(),
+
 
   openingStock: yup.number().min(0).transform((v, o) => (o === "" ? 0 : v)).default(0),
   lowStockThreshold: yup.number().min(0).transform((v, o) => (o === "" ? 0 : v)).default(10),

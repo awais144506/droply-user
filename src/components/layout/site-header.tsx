@@ -9,6 +9,7 @@ import { useBranchSettings } from "@/features/admin/settings/api/use-branch-sett
 import { useRole } from "@/lib/hooks/use-role";
 import { Building2 } from "lucide-react"; // Fallback icon if branch image is missing
 import { SidebarTrigger } from "../ui/sidebar";
+import { NotificationToggleButton } from "@/lib/utils/components/NotificationToggleButton";
 
 function LiveClock({ tier }: { tier: string }) {
   const [mounted, setMounted] = useState(false);
@@ -83,6 +84,7 @@ export function SiteHeader() {
       <div className="flex items-center gap-3 z-10">
         <SidebarTrigger className="-ml-1 text-slate-600 hover:text-slate-900 cursor-pointer" />
         <SubscriptionIndicator branchId={roleData.branchId} />
+        <NotificationToggleButton />
         {envMode !== 'production' && (
           <div className="flex items-center gap-2">
             {envMode === "development" && (

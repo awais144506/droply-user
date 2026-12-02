@@ -1,5 +1,7 @@
+/* eslint-disable react-hooks/preserve-manual-memoization */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
+import { useMemo } from "react";
 import { FormProvider } from "react-hook-form";
 import { createItemSchema, CreateItemFormData } from "@/features/manage/products/schema/create-item.schema";
 import { useRole } from "@/lib/hooks/use-role";
@@ -22,7 +24,20 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
     const { data, isLoading: isProductsLoading } = useProducts(branchId);
     const isEditMode = Boolean(initialValues);
 
-    const dynamicRawMaterialOptions = data?.bomOptions || [];
+    // Only tracked products (excluding self in edit mode) can be used as recipe ingredients
+    const dynamicRawMaterialOptions = useMemo(() => {
+        const bomOptions = data?.bomOptions || [];
+        const trackedIds = new Set(
+            (data?.products || [])
+                .filter((p: any) => p.trackStock !== false)
+                .map((p: any) => p.id)
+        );
+
+        return bomOptions.filter((opt: any) => {
+            if (initialValues?.id && opt.value === initialValues.id) return false;
+            return trackedIds.size === 0 || trackedIds.has(opt.value);
+        });
+    }, [data?.bomOptions, data?.products, initialValues?.id]);
 
     // Cleanly map initial priceTiers (strip profitMargin, productId, createdAt, updatedAt)
     const defaultPriceTiers =
@@ -54,14 +69,26 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
             }))
             : [];
 
+    const initialTrackStock =
+        initialValues?.trackingType === "RETURNABLE"
+            ? true
+            : initialValues?.trackStock !== undefined
+                ? Boolean(initialValues.trackStock)
+                : initialValues?.category !== "SERVICE";
+
     // Initialize ONLY valid form fields (never spread raw initialValues)
     const form = useAppForm(createItemSchema, {
         name: initialValues?.name || "",
         category: initialValues?.category || "FINISHED_GOOD",
         trackingType: initialValues?.trackingType || "OUTRIGHT",
         unitOfMeasure: initialValues?.unitOfMeasure || "PIECE",
-        openingStock: Number(initialValues?.currentStock ?? initialValues?.openingStock ?? 0),
-        lowStockThreshold: Number(initialValues?.lowStockThreshold ?? 10),
+        trackStock: initialTrackStock,
+        openingStock: initialTrackStock
+            ? Number(initialValues?.currentStock ?? initialValues?.openingStock ?? 0)
+            : 0,
+        lowStockThreshold: initialTrackStock
+            ? Number(initialValues?.lowStockThreshold ?? 10)
+            : 0,
         hasRecipe: Boolean(initialValues?.hasRecipe),
         securityDeposit: Number(initialValues?.securityDeposit ?? 0),
         isPublic: Boolean(initialValues?.isPublic ?? false),
@@ -71,17 +98,25 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
 
     const { handleSubmit, watch } = form;
     const hasRecipe = Boolean(watch("hasRecipe"));
+    const trackStock = Boolean(watch("trackStock"));
     const itemType = (watch("trackingType") || "OUTRIGHT") as "RETURNABLE" | "OUTRIGHT";
 
     const handleFormSubmit = (formData: CreateItemFormData) => {
+        const isTracked =
+            formData.trackingType === "RETURNABLE"
+                ? true
+                : formData.category !== "SERVICE" && Boolean(formData.trackStock);
+
         const cleanPayload = {
             name: formData.name.trim(),
             category: formData.category,
             trackingType: formData.trackingType,
             unitOfMeasure: formData.unitOfMeasure,
-            openingStock: Number(formData.openingStock ?? 0),
-            lowStockThreshold: Number(formData.lowStockThreshold ?? 10),
-            securityDeposit: formData.trackingType === "RETURNABLE" ? Number(formData.securityDeposit ?? 0) : 0,
+            trackStock: isTracked,
+            openingStock: isTracked ? Number(formData.openingStock ?? 0) : 0,
+            lowStockThreshold: isTracked ? Number(formData.lowStockThreshold ?? 10) : 0,
+            securityDeposit:
+                formData.trackingType === "RETURNABLE" ? Number(formData.securityDeposit ?? 0) : 0,
             hasRecipe: Boolean(formData.hasRecipe),
             isPublic: Boolean(formData.isPublic),
             priceTiers: (formData.priceTiers || []).map((t) => ({
@@ -92,7 +127,6 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
                 isDefault: Boolean(t.isDefault),
                 isActive: t.isActive ?? true,
             })),
-            // recipeItems is replaced entirely by recipeIngredients
             recipeIngredients: formData.hasRecipe
                 ? (formData.recipeIngredients || []).map((ri) => ({
                     childItemId: ri.childItemId,
@@ -106,14 +140,13 @@ export function ProductForm({ initialValues, onSubmit, isPending = false }: Prod
 
     return (
         <FormProvider {...form}>
-            <form onSubmit={handleSubmit(handleFormSubmit)
-
-            } className="space-y-6">
+            <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-6">
                 <div className="grid grid-cols-1 gap-6 items-start">
                     <ProductDetailCard />
                     <ProductPriceCard
                         itemType={itemType}
                         isEditMode={isEditMode}
+                        trackStock={trackStock}
                     />
                 </div>
                 <ProductRecipeSection

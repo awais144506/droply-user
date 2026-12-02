@@ -30,6 +30,7 @@ import {
     useUpdateQuickSale,
 } from "../../api/use-mutate-quicksale";
 import { quickSaleSchema } from "../../schema/quicksale-schema";
+import { isQuickSaleProductUntracked } from "../product-selection-checkout";
 
 type Props = {
     branchId: string;
@@ -58,12 +59,10 @@ const ProductCart = ({
     const [discount, setDiscount] = useState<number>(0);
     const [cashReceived, setCashReceived] = useState<string>("");
 
-    // API Mutations
     const createMutation = useCreateQuickSale();
     const updateMutation = useUpdateQuickSale();
     const isSubmitting = createMutation.isPending || updateMutation.isPending;
 
-    // Populate form fields if editing an existing receipt
     useEffect(() => {
         if (editingSale) {
             setCustomerName(editingSale.customerName || "Walk-in Customer");
@@ -82,12 +81,13 @@ const ProductCart = ({
         }
     }, [editingSale]);
 
-    // Helper to get max allowed stock (including quantity already on receipt during edit)
     const getMaxAllowedStock = (productId: string, product?: QuickSaleProduct) => {
-        if (!product) return Infinity;
+        if (!product || isQuickSaleProductUntracked(product)) return Infinity;
         const origQty =
-            editingSale?.items.find((i) => i.productId === productId)?.quantity || 0;
-        return Number(product.stock) + Number(origQty);
+            editingSale?.items
+                .filter((i) => i.productId === productId)
+                .reduce((sum, i) => sum + Number(i.quantity || 0), 0) || 0;
+        return Number(product.stock || 0) + origQty;
     };
 
     // 1. Increment / Decrement by Button (+ / -)
@@ -95,14 +95,9 @@ const ProductCart = ({
         if (delta > 0) {
             const product = products.find((p) => p.id === id);
             const inCart = cart.find((i) => i.id === id);
-            const isUntracked =
-                !product ||
-                product.trackingType === "UNTRACKED" ||
-                product.trackingType === "NONE" ||
-                product.stock === null ||
-                product.stock === undefined;
-
+            const isUntracked = isQuickSaleProductUntracked(product);
             const maxStock = getMaxAllowedStock(id, product);
+
             if (product && !isUntracked && inCart && inCart.qty >= maxStock) {
                 toast.error(`Maximum stock (${maxStock}) reached for ${product.name}`);
                 return;
@@ -131,13 +126,7 @@ const ProductCart = ({
         if (isNaN(parsedQty) || parsedQty < 0) return;
 
         const product = products.find((p) => p.id === id);
-        const isUntracked =
-            !product ||
-            product.trackingType === "UNTRACKED" ||
-            product.trackingType === "NONE" ||
-            product.stock === null ||
-            product.stock === undefined;
-
+        const isUntracked = isQuickSaleProductUntracked(product);
         const maxStock = getMaxAllowedStock(id, product);
 
         if (product && !isUntracked && parsedQty > maxStock) {
@@ -161,7 +150,7 @@ const ProductCart = ({
         }
     };
 
-    // 🔥 3. Handle Price Tier Change on the Fly
+    // 3. Handle Price Tier Change on the Fly
     const handlePriceTierChange = (itemId: string, newPrice: number) => {
         setCart((prev) =>
             prev.map((item) =>
@@ -174,7 +163,6 @@ const ProductCart = ({
         setCart((prev) => prev.filter((item) => item.id !== id));
     };
 
-    // Totals Calculation
     const { subTotal, grandTotal, changeDue } = useMemo(() => {
         const sub = cart.reduce(
             (sum, item) => sum + item.price * (item.qty || 0),
@@ -186,7 +174,6 @@ const ProductCart = ({
         return { subTotal: sub, grandTotal: grand, changeDue: change };
     }, [cart, discount, cashReceived]);
 
-    // Submit Quick Sale (Create or Update in NestJS Backend)
     const handleGenerateSale = async () => {
         const validCart = cart.filter((item) => item.qty > 0);
         if (validCart.length === 0) {
@@ -222,9 +209,9 @@ const ProductCart = ({
 
             const savedRecord = editingSale
                 ? await updateMutation.mutateAsync({
-                    id: editingSale.id,
-                    payload,
-                })
+                      id: editingSale.id,
+                      payload,
+                  })
                 : await createMutation.mutateAsync(payload);
 
             const orderSnapshot: ReceiptOrderData = {
@@ -272,28 +259,30 @@ const ProductCart = ({
 
     return (
         <Card
-            className={`shadow-xs rounded-2xl sticky top-6 transition-colors ${editingSale
-                ? "border-amber-400 ring-1 ring-amber-400"
-                : "border-slate-200/90"
-                }`}
+            className={`shadow-xs rounded-2xl lg:sticky lg:top-6 transition-colors min-w-0 ${
+                editingSale
+                    ? "border-amber-400 ring-1 ring-amber-400"
+                    : "border-slate-200/90"
+            }`}
         >
             <CardHeader
-                className={`pb-3 border-b rounded-t-2xl ${editingSale
-                    ? "bg-amber-50/80 border-amber-200"
-                    : "bg-slate-50/50 border-slate-100"
-                    }`}
+                className={`pb-3 border-b rounded-t-2xl ${
+                    editingSale
+                        ? "bg-amber-50/80 border-amber-200"
+                        : "bg-slate-50/50 border-slate-100"
+                }`}
             >
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        {editingSale && <FileEdit className="h-4 w-4 text-amber-600" />}
-                        <CardTitle className="text-sm font-bold text-slate-900">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                        {editingSale && <FileEdit className="h-4 w-4 text-amber-600 shrink-0" />}
+                        <CardTitle className="text-sm font-bold text-slate-900 truncate">
                             {editingSale
                                 ? `Editing Receipt #${editingSale.receiptNumber}`
                                 : "Current Sale Slip"}
                         </CardTitle>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                         <span className="text-xs font-semibold text-sky-700 bg-sky-100 px-2.5 py-0.5 rounded-full">
                             {cart.reduce((sum, i) => sum + (i.qty || 0), 0)} Items
                         </span>
@@ -301,7 +290,7 @@ const ProductCart = ({
                             <button
                                 type="button"
                                 onClick={onCancelEdit}
-                                className="text-xs font-semibold text-amber-800 hover:text-amber-950 bg-amber-200/60 px-2 py-0.5 rounded-md flex items-center gap-1"
+                                className="text-xs font-semibold text-amber-800 hover:text-amber-950 bg-amber-200/60 px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer"
                             >
                                 <X className="h-3 w-3" /> Cancel
                             </button>
@@ -343,20 +332,22 @@ const ProductCart = ({
                             <button
                                 type="button"
                                 onClick={() => setPaymentMethod("CASH")}
-                                className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border ${paymentMethod === "CASH"
-                                    ? "bg-emerald-600 text-white border-emerald-600"
-                                    : "bg-white text-slate-600 border-slate-200"
-                                    }`}
+                                className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border cursor-pointer ${
+                                    paymentMethod === "CASH"
+                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                        : "bg-white text-slate-600 border-slate-200"
+                                }`}
                             >
                                 <Banknote className="h-3.5 w-3.5" /> Cash
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setPaymentMethod("ONLINE")}
-                                className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border ${paymentMethod === "ONLINE"
-                                    ? "bg-sky-600 text-white border-sky-600"
-                                    : "bg-white text-slate-600 border-slate-200"
-                                    }`}
+                                className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 border cursor-pointer ${
+                                    paymentMethod === "ONLINE"
+                                        ? "bg-sky-600 text-white border-sky-600"
+                                        : "bg-white text-slate-600 border-slate-200"
+                                }`}
                             >
                                 <CreditCard className="h-3.5 w-3.5" /> Online
                             </button>
@@ -372,15 +363,14 @@ const ProductCart = ({
                         </div>
                     ) : (
                         cart.map((item) => {
-                            // Find product matching this cart item to extract price tiers
                             const product = products.find((p) => p.id === item.id);
                             const priceTiers = product?.priceTiers || [];
+                            const hasMatchingTier = priceTiers.some(
+                                (t) => Number(t.salePrice) === Number(item.price)
+                            );
 
                             return (
-                                <div
-                                    key={item.id}
-                                    className="p-3 flex flex-col gap-2 bg-white"
-                                >
+                                <div key={item.id} className="p-3 flex flex-col gap-2 bg-white">
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="min-w-0 flex-1">
                                             <p className="text-xs font-bold text-slate-800 truncate">
@@ -396,7 +386,7 @@ const ProductCart = ({
                                             <button
                                                 type="button"
                                                 onClick={() => updateQty(item.id, -1)}
-                                                className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-100 shrink-0"
+                                                className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-100 shrink-0 cursor-pointer"
                                             >
                                                 <Minus className="h-3 w-3" />
                                             </button>
@@ -415,26 +405,26 @@ const ProductCart = ({
                                             <button
                                                 type="button"
                                                 onClick={() => updateQty(item.id, 1)}
-                                                className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-100 shrink-0"
+                                                className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-100 shrink-0 cursor-pointer"
                                             >
                                                 <Plus className="h-3 w-3" />
                                             </button>
                                         </div>
 
-                                        <div className="w-20 text-right font-bold text-xs text-slate-900">
+                                        <div className="w-20 text-right font-bold text-xs text-slate-900 shrink-0">
                                             Rs. {(item.price * (item.qty || 0)).toLocaleString()}
                                         </div>
 
                                         <button
                                             type="button"
                                             onClick={() => removeItem(item.id)}
-                                            className="text-slate-400 hover:text-rose-600 p-1"
+                                            className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer shrink-0"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </button>
                                     </div>
 
-                                    {/* 🔥 Price Tier Selector Dropdown (Shown if product has multiple tiers) */}
+                                    {/* Price Tier Selector Dropdown */}
                                     {priceTiers.length > 0 && (
                                         <div className="flex items-center gap-1.5 pt-1 border-t border-slate-50">
                                             <Tag className="h-3 w-3 text-slate-400 shrink-0" />
@@ -445,6 +435,11 @@ const ProductCart = ({
                                                 }
                                                 className="h-7 w-full text-[11px] font-medium bg-slate-50 border border-slate-200 rounded-md px-2 text-slate-700 focus:outline-none focus:ring-1 focus:ring-sky-500"
                                             >
+                                                {!hasMatchingTier && (
+                                                    <option value={item.price}>
+                                                        Original Receipt Price - Rs. {item.price}
+                                                    </option>
+                                                )}
                                                 {priceTiers.map((tier) => (
                                                     <option key={tier.id} value={tier.salePrice}>
                                                         {tier.title || "Standard Tier"} - Rs. {tier.salePrice}
@@ -522,10 +517,11 @@ const ProductCart = ({
                     type="button"
                     onClick={handleGenerateSale}
                     disabled={cart.length === 0 || isSubmitting}
-                    className={`w-full h-12 text-white font-bold text-base rounded-xl shadow-sm ${editingSale
-                        ? "bg-amber-600 hover:bg-amber-700"
-                        : "bg-sky-600 hover:bg-sky-700"
-                        }`}
+                    className={`w-full h-12 text-white font-bold text-base rounded-xl shadow-sm cursor-pointer ${
+                        editingSale
+                            ? "bg-amber-600 hover:bg-amber-700"
+                            : "bg-sky-600 hover:bg-sky-700"
+                    }`}
                 >
                     {isSubmitting ? (
                         <>

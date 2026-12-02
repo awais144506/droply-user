@@ -3,7 +3,7 @@
 
 import React from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
-import { Plus, Trash2, PackageSearch, Layers } from "lucide-react";
+import { Plus, Trash2, PackageSearch, Layers, Infinity as InfinityIcon } from "lucide-react";
 import { FormInput } from "@/components/ui/form-input";
 import { FormSelect } from "@/components/ui/form-select";
 import { Button } from "@/components/ui/button";
@@ -112,6 +112,7 @@ export function QuotationItemsSection({
                     const linkedProduct = productOptions.find(
                         (p) => p.value === row.productId
                     );
+                    const isLinkedTracked = linkedProduct?.trackStock !== false;
 
                     return (
                         <div
@@ -129,18 +130,28 @@ export function QuotationItemsSection({
                                     </span>
 
                                     {linkedProduct && (
-                                        <Badge
-                                            variant="outline"
-                                            className={`text-[10px] font-bold ${
-                                                linkedProduct.currentStock > 0
-                                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                                    : "bg-amber-50 text-amber-700 border-amber-200"
-                                            }`}
-                                        >
-                                            {linkedProduct.currentStock > 0
-                                                ? `In Stock: ${linkedProduct.currentStock} ${linkedProduct.unitOfMeasure}`
-                                                : "Stock: 0 (Quotation Allowed)"}
-                                        </Badge>
+                                        !isLinkedTracked ? (
+                                            <Badge
+                                                variant="outline"
+                                                className="text-[10px] font-bold bg-amber-50 text-amber-700 border-amber-200 inline-flex items-center gap-1"
+                                            >
+                                                <span>Stock:</span>
+                                                <InfinityIcon className="h-3.5 w-3.5 shrink-0" />
+                                            </Badge>
+                                        ) : (
+                                            <Badge
+                                                variant="outline"
+                                                className={`text-[10px] font-bold ${
+                                                    linkedProduct.currentStock > 0
+                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                        : "bg-amber-50 text-amber-700 border-amber-200"
+                                                }`}
+                                            >
+                                                {linkedProduct.currentStock > 0
+                                                    ? `In Stock: ${linkedProduct.currentStock} ${linkedProduct.unitOfMeasure}`
+                                                    : "Stock: 0 (Quotation Allowed)"}
+                                            </Badge>
+                                        )
                                     )}
                                 </div>
 
@@ -171,20 +182,29 @@ export function QuotationItemsSection({
                                         isClearable
                                         labelIcon={PackageSearch}
                                         onValueChange={(opt) => handleProductSelect(index, opt)}
-                                        formatOptionLabel={(opt: any) => (
-                                            <div className="flex items-center justify-between text-xs py-0.5">
-                                                <span className="font-semibold truncate pr-2">{opt.label}</span>
-                                                <span
-                                                    className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
-                                                        opt.currentStock > 0
-                                                            ? "bg-emerald-100 text-emerald-800"
-                                                            : "bg-rose-100 text-rose-700"
-                                                    }`}
-                                                >
-                                                    Qty: {opt.currentStock}
-                                                </span>
-                                            </div>
-                                        )}
+                                        formatOptionLabel={(opt: any) => {
+                                            const isTracked = opt.trackStock !== false;
+                                            return (
+                                                <div className="flex items-center justify-between text-xs py-0.5">
+                                                    <span className="font-semibold truncate pr-2">{opt.label}</span>
+                                                    {!isTracked ? (
+                                                        <span className="inline-flex items-center px-1.5 py-0.5 rounded font-bold shrink-0 bg-amber-100 text-amber-800">
+                                                            <InfinityIcon className="h-3.5 w-3.5" />
+                                                        </span>
+                                                    ) : (
+                                                        <span
+                                                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                                                                opt.currentStock > 0
+                                                                    ? "bg-emerald-100 text-emerald-800"
+                                                                    : "bg-rose-100 text-rose-700"
+                                                            }`}
+                                                        >
+                                                            Qty: {opt.currentStock}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            );
+                                        }}
                                     />
                                 </div>
 
@@ -208,7 +228,7 @@ export function QuotationItemsSection({
                                     />
                                 </div>
 
-                                {/* 4. Quantity (1.5 -> 1 col) */}
+                                {/* 4. Quantity (1 col) */}
                                 <div className="md:col-span-1">
                                     <FormInput
                                         name={`items.${index}.quantity`}

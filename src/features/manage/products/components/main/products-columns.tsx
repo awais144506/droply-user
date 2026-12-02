@@ -1,5 +1,18 @@
 import { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { Package, Network, Pen, Trash2, TrendingUp, AlertCircle, ShieldAlert, Layers, Power, PowerOff,Loader } from "lucide-react";
+import {
+    Package,
+    Network,
+    Pen,
+    Trash2,
+    TrendingUp,
+    AlertCircle,
+    ShieldAlert,
+    Layers,
+    Power,
+    PowerOff,
+    Loader,
+    Infinity as InfinityIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ColumnDef } from "@/lib/utils/components/TableCreateMachine";
 import { ProductList } from "../../types/product";
@@ -114,9 +127,23 @@ export const getProductColumns = (
             header: "Stock On Hand",
             className: "text-center",
             render: (product) => {
+                const trackStock = product.trackStock ?? true;
+
+                if (!trackStock) {
+                    return (
+                        <div className="flex flex-col items-center justify-center">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/80 text-[11px] font-bold">
+                                <InfinityIcon className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                Untracked
+                            </span>
+                        </div>
+                    );
+                }
+
                 const currentStock = product.currentStock ?? 0;
                 const threshold = product.lowStockThreshold ?? 10;
                 const isLowStock = currentStock <= threshold;
+
                 return (
                     <div>
                         <p className={`text-base font-bold ${isLowStock ? "text-rose-600" : "text-slate-900"}`}>

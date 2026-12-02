@@ -185,6 +185,12 @@ export default function CreateSaleForm({
     }
   }, [products.length, isEditing, initialData, methods, products]);
 
+  const allProducts = useMemo(
+    () => productData?.products || [],
+    [productData?.products]
+  );
+
+
   const onSubmit = async (data: OrderFormValues) => {
     const filteredItems = data.items.filter((item) => item.paidQty > 0);
 
@@ -198,12 +204,74 @@ export default function CreateSaleForm({
     }
 
     if (category === "WALK_IN" || category === "DELIVERY") {
+      // 1. In Edit Mode, add back what this order already deducted from stock
+      const originalDeducted = new Map<string, number>();
+      if (isEditing && initialData?.lineItems && initialData.status !== "CANCELLED") {
+        for (const li of initialData.lineItems) {
+          if (!li.productId) continue;
+          const freeQty = Number(li.freeQuantity || 0);
+          const isSameFree = !li.freeProductId || li.freeProductId === li.productId;
+
+          const mainDed =
+            li.stockDeducted !== null && li.stockDeducted !== undefined
+              ? Number(li.stockDeducted)
+              : isSameFree
+                ? Number(li.paidQuantity || 0) + freeQty
+                : Number(li.paidQuantity || 0);
+
+          originalDeducted.set(
+            li.productId,
+            (originalDeducted.get(li.productId) || 0) + mainDed
+          );
+
+          if (!isSameFree && freeQty > 0 && li.freeProductId) {
+            const freeDed =
+              li.freeStockDeducted !== null && li.freeStockDeducted !== undefined
+                ? Number(li.freeStockDeducted)
+                : freeQty;
+
+            originalDeducted.set(
+              li.freeProductId,
+              (originalDeducted.get(li.freeProductId) || 0) + freeDed
+            );
+          }
+        }
+      }
+
+      // 2. Aggregate requested qty per product (paid + active FOC)
+      const requestedByProduct = new Map<string, number>();
       for (const item of filteredItems) {
-        const product = products.find((p) => p.id === item.productId);
-        const requestedQty = Number(item.paidQty) + Number(item.offerQty);
-        if (product && requestedQty > product.currentStock) {
+        const paidQty = Math.max(0, Number(item.paidQty || 0));
+        if (item.productId) {
+          requestedByProduct.set(
+            item.productId,
+            (requestedByProduct.get(item.productId) || 0) + paidQty
+          );
+        }
+
+        if (item.hasOffer) {
+          const freeQty = Math.max(0, Number(item.offerQty || 0));
+          const freeProdId = item.freeProductId || item.productId;
+          if (freeQty > 0 && freeProdId) {
+            requestedByProduct.set(
+              freeProdId,
+              (requestedByProduct.get(freeProdId) || 0) + freeQty
+            );
+          }
+        }
+      }
+
+      // 3. Validate ONLY tracked products (skip trackStock === false)
+      for (const [prodId, reqQty] of requestedByProduct.entries()) {
+        const product: any = allProducts.find((p) => p.id === prodId);
+        if (!product || product.trackStock === false) continue;
+
+        const effectiveAvailable =
+          Number(product.currentStock || 0) + (originalDeducted.get(prodId) || 0);
+
+        if (reqQty > effectiveAvailable) {
           toast.error(
-            `Not enough stock for ${product.name}. Only ${product.currentStock} left.`
+            `Not enough stock for ${product.name}. Only ${effectiveAvailable} left.`
           );
           return;
         }
