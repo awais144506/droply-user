@@ -19,30 +19,37 @@ export function useProducts(branchId?: string) {
             let recipeItemsCount = 0;
             let activeItemsCount = 0;
             let inactiveItemsCount = 0;
+            let untrackedItemsCount = 0;
 
             const lowStockProducts: ProductList[] = [];
-            const productOptions: { value: string; label: string }[] = [];
+            const productOptions: { value: string; label: string; trackStock: boolean }[] = [];
             const quickSaleOptions: any[] = [];
-            const bomOptions: any[] = [];
-            const productionOptions: any[] = [];
+            const bomOptions: any[] = []; // Tracked only: Recipes, Purchases, Wastage
+            const productOptionsQuotation: any[] = []; // All active: Quotations & Invoices
+            const productionOptions: any[] = []; // Tracked + Recipe only: Production Batches
 
             // Single-pass loop to compute all stats and dropdown options in O(N)
             for (const p of products) {
-                const currentStock = p.currentStock ?? 0;
-                const lowStockThreshold = p.lowStockThreshold ?? 10;
+                const trackStock = p.trackStock ?? true;
+                const currentStock = trackStock ? (p.currentStock ?? 0) : 0;
+                const lowStockThreshold = trackStock ? (p.lowStockThreshold ?? 10) : 0;
                 const salePrice = Number(p.salePrice ?? 0);
                 const unitCost = Number(p.unitCost ?? 0);
                 const unitOfMeasure = p.unitOfMeasure || "PIECE";
 
-                // 1. Active / Inactive Stats Tracking
+                // 1. Active / Inactive & Untracked Stats
                 if (p.isActive) {
                     activeItemsCount++;
                 } else {
                     inactiveItemsCount++;
                 }
 
-                // 2. Low Stock Check (Only track active low-stock items or all according to biz rule)
-                if (currentStock <= lowStockThreshold) {
+                if (!trackStock) {
+                    untrackedItemsCount++;
+                }
+
+                // 2. Low Stock Check (Active & Tracked items ONLY)
+                if (p.isActive && trackStock && currentStock <= lowStockThreshold) {
                     lowStockCount++;
                     lowStockProducts.push(p);
                 }
@@ -51,10 +58,14 @@ export function useProducts(branchId?: string) {
                     continue;
                 }
 
-                // 3. Returnables Check (Active only)
+                // 3. Returnables Check (Active only — customer bottle tracking works even if warehouse stock is untracked)
                 if (p.trackingType === "RETURNABLE") {
                     returnablesCount++;
-                    productOptions.push({ value: p.id, label: p.name });
+                    productOptions.push({
+                        value: p.id,
+                        label: p.name,
+                        trackStock,
+                    });
                 }
 
                 // 4. Recipe Check
@@ -62,14 +73,15 @@ export function useProducts(branchId?: string) {
                     recipeItemsCount++;
                 }
 
-                // 5. Quick Sale / POS Options (Active only)
-                if (p.category !== 'RAW_MATERIAL') {
+                // 5. Quick Sale / POS / Order Options (Active non-raw-materials, tracked + untracked)
+                if (p.category !== "RAW_MATERIAL") {
                     quickSaleOptions.push({
                         id: p.id,
                         name: p.name,
                         code: p.productCode,
                         price: salePrice,
                         stock: currentStock,
+                        trackStock,
                         trackingType: p.trackingType,
                         lowStock: lowStockThreshold,
                         security: p.securityDeposit ?? 0,
@@ -78,29 +90,38 @@ export function useProducts(branchId?: string) {
                     });
                 }
 
-                // 6. Unified BOM & Quotation Options (Active only)
-                bomOptions.push({
+                const sharedOption = {
                     id: p.id,
                     value: p.id,
                     name: p.name,
                     label: p.name,
                     productCode: p.productCode,
+                    trackStock,
                     currentStock,
                     lowStockThreshold,
                     salePrice,
                     unitCost,
                     category: p.category,
-                    trackingType:p.trackingType,
+                    trackingType: p.trackingType,
                     unit: unitOfMeasure,
                     unitOfMeasure,
-                });
+                };
 
-                // 7. Production WIP Options (Active with recipes)
-                if (p.hasRecipe) {
+                // 6A. Quotations & Invoices (All active items — services & refills allowed)
+                productOptionsQuotation.push(sharedOption);
+
+                // 6B. BOM / Purchase Orders / Purchase Returns / Wastage (Tracked items ONLY)
+                if (trackStock) {
+                    bomOptions.push(sharedOption);
+                }
+
+                // 7. Production WIP Options (Active, Tracked, AND hasRecipe ONLY)
+                if (p.hasRecipe && trackStock) {
                     productionOptions.push({
                         value: p.id,
                         label: p.name,
                         hasRecipe: p.hasRecipe,
+                        trackStock,
                         currentStock,
                         category: p.category,
                         recipe:
@@ -110,6 +131,7 @@ export function useProducts(branchId?: string) {
                                 quantityNeeded: ri.quantity,
                                 unitOfMeasure: ri.childItem?.unitOfMeasure || "PIECE",
                                 currentStock: ri.childItem?.currentStock ?? 0,
+                                trackStock: ri.childItem?.trackStock ?? true,
                             })) || [],
                     });
                 }
@@ -125,11 +147,13 @@ export function useProducts(branchId?: string) {
                     lowStockCount,
                     returnablesCount,
                     recipeItemsCount,
+                    untrackedItemsCount,
                 },
                 productOptions,
                 quickSaleOptions,
                 bomOptions,
-                productOptionsQuotation: bomOptions, // Shares unified structure without re-mapping
+                trackedProductOptions: bomOptions, // Clear alias for Purchases & Wastage screens
+                productOptionsQuotation,
                 productionOptions,
                 lowStockProducts,
             };
@@ -144,24 +168,27 @@ export function useProduct(id?: string) {
         queryKey: productKeys.detail(id || ""),
         queryFn: async (): Promise<ProductItem & { stockOnHand: number }> => {
             const data = await productApi.getProduct(id!);
+            const trackStock = data.trackStock ?? true;
             return {
                 ...data,
-                stockOnHand: data.currentStock ?? 0,
+                trackStock,
+                stockOnHand: trackStock ? (data.currentStock ?? 0) : 0,
             };
         },
         initialData: () => {
             if (!id) return undefined;
 
-            // Search across all cached product lists to find the item instantly
             const queries = queryClient.getQueriesData<any>({ queryKey: productKeys.lists() });
 
             for (const [, cachedData] of queries) {
                 if (cachedData?.products && Array.isArray(cachedData.products)) {
                     const found = cachedData.products.find((p: any) => p.id === id);
                     if (found) {
+                        const trackStock = found.trackStock ?? true;
                         return {
                             ...found,
-                            stockOnHand: found.currentStock ?? 0,
+                            trackStock,
+                            stockOnHand: trackStock ? (found.currentStock ?? 0) : 0,
                         };
                     }
                 }

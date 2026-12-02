@@ -7,22 +7,22 @@ export const mappedProductData = (product: ProductItem | undefined) => {
     const mappedPriceTiers =
         product.priceTiers && product.priceTiers.length > 0
             ? product.priceTiers.map((tier) => ({
-                  id: tier.id,
-                  title: tier.title || "Standard",
-                  unitCost: Number(tier.unitCost ?? 0),
-                  salePrice: Number(tier.salePrice ?? 0),
-                  isDefault: Boolean(tier.isDefault),
-                  isActive: tier.isActive ?? true,
-              }))
+                id: tier.id,
+                title: tier.title || "Standard",
+                unitCost: Number(tier.unitCost ?? 0),
+                salePrice: Number(tier.salePrice ?? 0),
+                isDefault: Boolean(tier.isDefault),
+                isActive: tier.isActive ?? true,
+            }))
             : [
-                  {
-                      title: "Standard",
-                      unitCost: Number(product.unitCost ?? 0),
-                      salePrice: Number(product.salePrice ?? 0),
-                      isDefault: true,
-                      isActive: true,
-                  },
-              ];
+                {
+                    title: "Standard",
+                    unitCost: Number(product.unitCost ?? 0),
+                    salePrice: Number(product.salePrice ?? 0),
+                    isDefault: true,
+                    isActive: true,
+                },
+            ];
 
     // Map recipe ingredients to match form array keys
     const mappedRecipeIngredients =
@@ -36,6 +36,7 @@ export const mappedProductData = (product: ProductItem | undefined) => {
         name: product.name || "",
         category: product.category,
         trackingType: product.trackingType,
+        trackStock: product.trackStock,
         unitOfMeasure: product.unitOfMeasure,
         openingStock: Number(product.currentStock ?? product.openingStock ?? 0),
         lowStockThreshold: Number(product.lowStockThreshold ?? 10),

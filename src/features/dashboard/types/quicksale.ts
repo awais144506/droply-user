@@ -4,6 +4,7 @@ export interface QuickSaleProduct {
   code?: string;
   price: number;
   stock: number;
+  trackStock?: boolean;
   trackingType?: string;
   lowStock?: number;
   security?: number | null;
