@@ -26,3 +26,19 @@ self.addEventListener("notificationclick", (event) => {
         })
     );
 });
+
+self.addEventListener("push", (event) => {
+    const payload = event.data ? event.data.json() : {};
+    const title = payload.title || "Droply Alert";
+    const options = {
+        body: payload.body || "Tap to view details.",
+        icon: "/icon.png",
+        badge: "/notification-badge.png",
+        tag: payload.tag || "droply-push",
+        renotify: true,
+        vibrate: [200, 100, 200],
+        data: { url: payload.url || "/app" },
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
