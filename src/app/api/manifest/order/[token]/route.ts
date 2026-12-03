@@ -6,6 +6,10 @@ export async function GET(
 ) {
     const { token } = await params;
 
+    if (!token || token === "undefined") {
+        return NextResponse.json({ error: "Invalid token" }, { status: 400 });
+    }
+
     return NextResponse.json(
         {
             id: `/order/${token}`,
