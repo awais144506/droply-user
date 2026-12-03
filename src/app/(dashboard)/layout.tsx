@@ -10,16 +10,19 @@ interface DashboardLayoutProps {
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <SiteHeader />
-        <PendingOrdersNotifier requestsRoute="/sales/requests?status=ALL" />
-        <main className="flex flex-1 flex-col gap-4 p-4 lg:p-6 min-w-0 w-full">
-          {children}
-          <TermsAgreementModal />
-        </main>
-      </SidebarInset>
-    </SidebarProvider>
+    <>
+      <link rel="manifest" href="/manifest-admin.json" />
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset>
+          <SiteHeader />
+          <PendingOrdersNotifier requestsRoute="/sales/requests?status=ALL" />
+          <main className="flex flex-1 flex-col gap-4 p-4 lg:p-6 min-w-0 w-full">
+            {children}
+            <TermsAgreementModal />
+          </main>
+        </SidebarInset>
+      </SidebarProvider>
+    </>
   );
 }

@@ -10,6 +10,7 @@ const isPublicRoute = createRouteMatcher([
   "/unauthorized(.*)",
   "/api/webhooks(.*)",
   "/api/uploadthing(.*)",
+  "/api/manifest(.*)",
   "/order(.*)",
 ]);
 const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/"]);
