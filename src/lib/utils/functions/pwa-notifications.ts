@@ -1,4 +1,5 @@
 "use client";
+
 import { apiClient } from "@/lib/api-client";
 
 export type NotificationSupportStatus =
@@ -41,6 +42,23 @@ export function getNotificationStatus(): NotificationSupportStatus {
     return Notification.permission;
 }
 
+export async function hasActiveClerkToken(): Promise<boolean> {
+    if (typeof window === "undefined") return false;
+    const clerk = (
+        window as unknown as {
+            Clerk?: { session?: { getToken?: () => Promise<string | null> } };
+        }
+    ).Clerk;
+
+    if (!clerk?.session?.getToken) return false;
+    try {
+        const token = await clerk.session.getToken();
+        return Boolean(token);
+    } catch {
+        return false;
+    }
+}
+
 export async function getOrRegisterServiceWorker(): Promise<ServiceWorkerRegistration | null> {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
         return null;
@@ -68,12 +86,14 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 /**
  * Subscribes the current browser/PWA to Web Push (VAPID) and persists it in NestJS.
  * Safe to call multiple times (idempotent upsert by endpoint on backend).
+ * Silently skips on public/unauthenticated pages where no Clerk session exists.
  */
 export async function syncPushSubscription(
     postJson: PostPushJsonFn,
 ): Promise<boolean> {
     if (typeof window === "undefined") return false;
     if (getNotificationStatus() !== "granted") return false;
+    if (!(await hasActiveClerkToken())) return false;
 
     const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
     if (!vapidPublicKey) {
@@ -132,11 +152,11 @@ export async function unsubscribePushDevice(
         const endpoint = subscription?.endpoint;
 
         if (subscription) {
-            await subscription.unsubscribe().catch(() => { });
+            await subscription.unsubscribe().catch(() => {});
         }
 
-        if (endpoint) {
-            await postJson("/notification/unsubscribe", { endpoint }).catch(() => { });
+        if (endpoint && (await hasActiveClerkToken())) {
+            await postJson("/notification/unsubscribe", { endpoint }).catch(() => {});
         }
     } catch (err) {
         console.error("Failed to unsubscribe Web Push device:", err);

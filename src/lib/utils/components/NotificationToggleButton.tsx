@@ -1,7 +1,6 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Bell, BellOff, RefreshCw, X, ExternalLink } from "lucide-react";
 import {
     enablePwaNotifications,
@@ -17,18 +16,29 @@ import {
 export function NotificationToggleButton() {
     const [status, setStatus] = useState<NotificationSupportStatus | null>(null);
     const [showUnblockGuide, setShowUnblockGuide] = useState(false);
+    const hasSyncedSubscriptionRef = useRef(false);
+
+    const maybeSyncSubscription = useCallback(() => {
+        if (hasSyncedSubscriptionRef.current) return;
+        hasSyncedSubscriptionRef.current = true;
+        syncPushSubscription(postPushJson).catch(() => {
+            hasSyncedSubscriptionRef.current = false;
+        });
+    }, []);
 
     const syncStatus = useCallback(() => {
         const latest = getNotificationStatus();
         setStatus(latest);
         if (latest === "granted") {
             setShowUnblockGuide(false);
-            syncPushSubscription(postPushJson).catch(() => {});
+            maybeSyncSubscription();
         }
-    }, []);
+    }, [maybeSyncSubscription]);
 
     useEffect(() => {
-        syncStatus();
+        const timer = window.setTimeout(() => {
+            syncStatus();
+        }, 0);
         getOrRegisterServiceWorker().catch(() => {});
 
         // Re-check immediately when returning from Phone / Browser / OS Settings
@@ -54,6 +64,7 @@ export function NotificationToggleButton() {
         }
 
         return () => {
+            window.clearTimeout(timer);
             window.removeEventListener("focus", syncStatus);
             document.removeEventListener("visibilitychange", handleVisibility);
             if (permStatus) {
@@ -68,6 +79,7 @@ export function NotificationToggleButton() {
 
         if (current === "granted") {
             setShowUnblockGuide(false);
+            hasSyncedSubscriptionRef.current = true;
             syncPushSubscription(postPushJson).catch(() => {});
             return;
         }
@@ -88,6 +100,7 @@ export function NotificationToggleButton() {
         setStatus(result);
 
         if (result === "granted") {
+            hasSyncedSubscriptionRef.current = true;
             setShowUnblockGuide(false);
             await showPwaNotification({
                 title: "Droply Alerts Enabled",
