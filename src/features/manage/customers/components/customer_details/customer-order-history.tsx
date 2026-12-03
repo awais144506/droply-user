@@ -5,7 +5,7 @@ import { CustomerOrderHistory as CustomerOrderHistoryType } from "../../types/cu
 
 type Props = {
     orders: CustomerOrderHistoryType[];
-}
+};
 
 const ITEMS_PER_PAGE = 10;
 
@@ -28,26 +28,25 @@ const CustomerOrderHistory = ({ orders }: Props) => {
         }
     };
 
-    // Pagination calculations
     const totalItems = orders?.length || 0;
     const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     const currentOrders = orders?.slice(startIndex, startIndex + ITEMS_PER_PAGE) || [];
 
     const handlePrevious = () => {
-        if (currentPage > 1) setCurrentPage(prev => prev - 1);
+        if (currentPage > 1) setCurrentPage((prev) => prev - 1);
     };
 
     const handleNext = () => {
-        if (currentPage < totalPages) setCurrentPage(prev => prev + 1);
+        if (currentPage < totalPages) setCurrentPage((prev) => prev + 1);
     };
 
     return (
-        <div>
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center justify-between mb-5">
+        <div className="w-full min-w-0">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                     <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                        <History className="h-5 w-5 text-amber-600" />
+                        <History className="h-5 w-5 text-amber-600 shrink-0" />
                         Recent Orders
                     </h3>
                     {totalItems > 0 && (
@@ -59,9 +58,9 @@ const CustomerOrderHistory = ({ orders }: Props) => {
 
                 {currentOrders.length > 0 ? (
                     <div className="space-y-4">
-                        <div className="border border-slate-200 rounded-xl overflow-hidden">
-                            <table className="w-full text-sm text-left">
-                                <thead className="bg-slate-50 text-slate-500 font-bold text-xs uppercase">
+                        <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                            <table className="w-full text-sm text-left min-w-135">
+                                <thead className="bg-slate-50 text-slate-500 font-bold text-xs uppercase whitespace-nowrap">
                                     <tr>
                                         <th className="px-4 py-3">Order No</th>
                                         <th className="px-4 py-3">Type</th>
@@ -70,17 +69,17 @@ const CustomerOrderHistory = ({ orders }: Props) => {
                                         <th className="px-4 py-3 text-right">Status</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody className="divide-y divide-slate-100 whitespace-nowrap">
                                     {currentOrders.map((order) => (
                                         <tr key={order.id} className="hover:bg-slate-50 transition-colors cursor-pointer">
                                             <td className="px-4 py-3 font-medium text-sky-600">{order.orderCode}</td>
                                             <td className="px-4 py-3">
-                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.type === 'WALK_IN' ? "bg-sky-100 text-sky-800 border-sky-200" : "bg-purple-100 text-purple-800 border-purple-200"}`}>
-                                                    {order.type ? order.type.replace('_', ' ') : 'N/A'}
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${order.type === "WALK_IN" ? "bg-sky-100 text-sky-800 border-sky-200" : "bg-purple-100 text-purple-800 border-purple-200"}`}>
+                                                    {order.type ? order.type.replace("_", " ") : "N/A"}
                                                 </span>
                                             </td>
                                             <td className="px-4 py-3 text-slate-500 text-xs">
-                                                {new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(order.createdAt))}
+                                                {new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(order.createdAt))}
                                             </td>
                                             <td className="px-4 py-3 font-medium text-slate-900">Rs. {order.totalAmount}</td>
                                             <td className="px-4 py-3 text-right">
@@ -94,7 +93,6 @@ const CustomerOrderHistory = ({ orders }: Props) => {
                             </table>
                         </div>
 
-                        {/* Pagination Controls */}
                         {totalPages > 1 && (
                             <div className="flex items-center justify-between pt-2">
                                 <span className="text-xs text-slate-500 font-medium">
@@ -131,6 +129,6 @@ const CustomerOrderHistory = ({ orders }: Props) => {
             </div>
         </div>
     );
-}
+};
 
 export default CustomerOrderHistory;

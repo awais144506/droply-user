@@ -3,7 +3,14 @@
 
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Trash2, Edit, ShieldBan, ShieldCheck, Link2, RefreshCw } from "lucide-react";
+import {
+  Trash2,
+  Edit,
+  ShieldBan,
+  ShieldCheck,
+  Link2,
+  RefreshCw,
+} from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +18,7 @@ import { useCustomer } from "@/features/manage/customers/api/use-customer";
 import {
   useDeleteCustomer,
   useToggleCustomerStatus,
-  useUpdateCustomerToken
+  useUpdateCustomerToken,
 } from "@/features/manage/customers/api/use-mutate-customer";
 import PageDetailHeader from "@/lib/utils/components/PageDetailHeader";
 import ConfirmDeleteDialog from "@/lib/utils/components/ConfirmDialog";
@@ -27,6 +34,7 @@ export default function CustomerDetailsPage() {
   const params = useParams();
   const router = useRouter();
   const customerId = params.customerId as string;
+
   const { data: customer, isLoading, isFetching, refetch } = useCustomer(customerId);
   const { mutate: deleteCustomer, isPending: isDeleting } = useDeleteCustomer();
   const { mutate: toggleStatus, isPending: isTogglingStatus } = useToggleCustomerStatus();
@@ -39,57 +47,50 @@ export default function CustomerDetailsPage() {
   if (isLoading) return <Loading text="Loading customer details..." />;
   if (!customer) return <NotFoundPage />;
 
-  const totalReturnables = customer.returnables?.reduce(
-    (sum: number, item: any) => sum + item.currentBalance,
-    0
-  ) || 0;
+  const totalReturnables =
+    customer.returnables?.reduce(
+      (sum: number, item: any) => sum + item.currentBalance,
+      0
+    ) || 0;
 
   const isActive = customer.status === "ACTIVE";
   const targetStatus = isActive ? "BLOCKED" : "ACTIVE";
 
-  // Status Toggle Confirmation Handler
   const handleConfirmToggleStatus = () => {
     toggleStatus(
       { id: customerId, status: targetStatus },
       {
-        onSuccess: () => {
-          setIsStatusDialogOpen(false);
-        },
-        onError: () => {
-          setIsStatusDialogOpen(false);
-        },
+        onSuccess: () => setIsStatusDialogOpen(false),
+        onError: () => setIsStatusDialogOpen(false),
       }
     );
   };
 
-  // Magic Link Token Update Handler
   const handleConfirmUpdateToken = () => {
     updateToken(customerId, {
-      onSuccess: () => {
-        setIsTokenDialogOpen(false);
-      },
-      onError: () => {
-        setIsTokenDialogOpen(false);
-      },
+      onSuccess: () => setIsTokenDialogOpen(false),
+      onError: () => setIsTokenDialogOpen(false),
     });
   };
 
-  // WhatsApp Quick Messaging Handler
   const handleWhatsAppClick = () => {
     if (!customer.phone) {
       toast.error("No phone number available for this customer.");
       return;
     }
-    const portalUrl = `${window.location.origin}/order/${customer.magicLink}`;
+    const baseUrl = (
+      process.env.NEXT_PUBLIC_CUSTOMER_PORTAL_URL || window.location.origin
+    ).replace(/\/+$/, "");
+    const portalUrl = `${baseUrl}/order/${customer.magicLink}`;
     const msg = `Hi *${customer.name}*, here is your updated secure ordering portal link:\n\n${portalUrl}\n\nYou can use this link anytime to place orders directly with us!`;
     sendWhatsAppMessage(customer.phone, msg);
   };
 
-  // Deletion Safety Check
   const handleDeleteClick = () => {
     if (customer.customerCredit > 0 || totalReturnables > 0) {
       toast.error("Cannot Delete Customer", {
-        description: "This customer has pending ledger balances or unreturned assets.",
+        description:
+          "This customer has pending ledger balances or unreturned assets.",
       });
       return;
     }
@@ -102,106 +103,112 @@ export default function CustomerDetailsPage() {
         setIsDeleteDialogOpen(false);
         router.back();
       },
-      onError: () => {
-        setIsDeleteDialogOpen(false);
-      },
+      onError: () => setIsDeleteDialogOpen(false),
     });
   };
 
   return (
     <>
-      <div className="space-y-6 p-4 sm:p-6 lg:p-8">
-
+      <div className="w-full min-w-0 space-y-6 p-3 sm:p-6 lg:p-8">
         {/* Header Section */}
         <PageDetailHeader
           breadcrumbs={[
             { label: "Customers", href: "/manage/customers" },
-            { label: `${customer?.name || "Customer"} Details` }
+            { label: `${customer?.name || "Customer"} Details` },
           ]}
           heading={customer?.name}
           description={`Customer Code: ${customer?.customerCode}`}
           createdAt={customer?.createdAt}
           updatedAt={customer?.updatedAt}
         >
-          {/* Refresh Button */}
-          <Button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isLoading || isFetching}
-            variant="outline"
-            className="border-slate-200 bg-slate-50/50 text-slate-700 hover:bg-slate-100 hover:text-slate-800 hover:border-slate-300 gap-2"
-          >
-            <RefreshCw className={`h-4 w-4 text-slate-600 ${isLoading || isFetching ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => refetch()}
+              disabled={isLoading || isFetching}
+              variant="outline"
+              className="border-slate-200 bg-slate-50/50 text-slate-700 hover:bg-slate-100 hover:text-slate-800 hover:border-slate-300 gap-1.5"
+            >
+              <RefreshCw
+                className={`h-4 w-4 text-slate-600 ${isLoading || isFetching ? "animate-spin" : ""
+                  }`}
+              />
+              <span>Refresh</span>
+            </Button>
 
-          {/* WhatsApp Button */}
-          <Button
-            type="button"
-            onClick={handleWhatsAppClick}
-            variant="outline"
-            className="border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 hover:border-emerald-300 gap-2"
-          >
-            <FaWhatsapp className="h-4 w-4 text-emerald-600" />
-            WhatsApp
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleWhatsAppClick}
+              variant="outline"
+              className="border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 hover:border-emerald-300 gap-1.5"
+            >
+              <FaWhatsapp className="h-4 w-4 text-emerald-600" />
+              <span>WhatsApp</span>
+            </Button>
 
-          {/* Update Magic Link Button */}
-          <Button
-            type="button"
-            onClick={() => setIsTokenDialogOpen(true)}
-            variant="outline"
-            disabled={isUpdatingToken}
-            className="border-sky-200 bg-sky-50/50 text-sky-700 hover:bg-sky-100 hover:text-sky-800 hover:border-sky-300 gap-2"
-          >
-            <Link2 className="h-4 w-4" />
-            Update Magic Link
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsTokenDialogOpen(true)}
+              variant="outline"
+              disabled={isUpdatingToken}
+              className="border-sky-200 bg-sky-50/50 text-sky-700 hover:bg-sky-100 hover:text-sky-800 hover:border-sky-300 gap-1.5"
+            >
+              <Link2 className="h-4 w-4" />
+              <span>Magic Link</span>
+            </Button>
 
-          {/* Block / Activate Button opens confirmation dialog */}
-          <Button
-            type="button"
-            onClick={() => setIsStatusDialogOpen(true)}
-            variant="outline"
-            disabled={isTogglingStatus || isDeleting}
-            className={
-              isActive
-                ? "border-amber-200 bg-amber-50/50 text-amber-700 hover:bg-amber-100 hover:text-amber-800 hover:border-amber-300"
-                : "border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 hover:border-emerald-300"
-            }
-          >
-            {isActive ? (
-              <>
-                <ShieldBan className="h-4 w-4 mr-2" />
-                Block
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="h-4 w-4 mr-2" />
-                Activate
-              </>
-            )}
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsStatusDialogOpen(true)}
+              variant="outline"
+              disabled={isTogglingStatus || isDeleting}
+              className={
+                isActive
+                  ? "border-amber-200 bg-amber-50/50 text-amber-700 hover:bg-amber-100 hover:text-amber-800 hover:border-amber-300 gap-1.5"
+                  : "border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 hover:border-emerald-300 gap-1.5"
+              }
+            >
+              {isActive ? (
+                <>
+                  <ShieldBan className="h-4 w-4" />
+                  <span>Block</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Activate</span>
+                </>
+              )}
+            </Button>
 
-          <Button
-            type="button"
-            onClick={() => router.push(`/manage/customers/${customer.id}/edit`)}
-            variant="outline"
-            disabled={isDeleting}
-          >
-            <Edit className="h-4 w-4 mr-2" />
-            Edit
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => router.push(`/manage/customers/${customer.id}/edit`)}
+              variant="outline"
+              disabled={isDeleting}
+              className="gap-1.5"
+            >
+              <Edit className="h-4 w-4" />
+              <span>Edit</span>
+            </Button>
 
-          <Button
-            type="button"
-            onClick={handleDeleteClick}
-            variant="destructive"
-            disabled={isDeleting}
-          >
-            <Trash2 className="h-4 w-4 mr-2" />
-            Delete
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleDeleteClick}
+              variant="destructive"
+              disabled={isDeleting}
+              className="gap-1.5"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Delete</span>
+            </Button>
+          </div>
         </PageDetailHeader>
 
         {/* Top Metric Cards */}
@@ -213,24 +220,20 @@ export default function CustomerDetailsPage() {
         />
 
         {/* Main Content Grid */}
-        <div className="grid grid-cols-2 gap-6">
-          <div className="grid grid-cols-1">
-            <div className="lg:col-span-2 space-y-6">
-              <PersonalInformationAssets
-                customer={customer}
-              />
-              <CustomerOrderHistory
-                orders={customer.orders}
-              />
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div className="lg:col-span-2 space-y-6 min-w-0">
+            <PersonalInformationAssets customer={customer} />
+            <CustomerOrderHistory orders={customer.orders} />
           </div>
 
-          <CustomerVisitMapDetails
-            lastVisitDate={customer.lastVisitDate}
-            longitude={customer.longitude}
-            latitude={customer.latitude}
-            name={customer.name}
-          />
+          <div className="lg:col-span-1 min-w-0">
+            <CustomerVisitMapDetails
+              lastVisitDate={customer.lastVisitDate}
+              longitude={customer.longitude}
+              latitude={customer.latitude}
+              name={customer.name}
+            />
+          </div>
         </div>
       </div>
 
@@ -239,7 +242,8 @@ export default function CustomerDetailsPage() {
         title={`Regenerate Magic Link for "${customer.name}"?`}
         description={
           <span>
-            Are you sure you want to regenerate the magic link token for <span className="font-bold text-slate-900">{customer.name}</span>?
+            Are you sure you want to regenerate the magic link token for{" "}
+            <span className="font-bold text-slate-900">{customer.name}</span>?
             Any previously shared links will immediately stop working.
           </span>
         }
@@ -256,13 +260,20 @@ export default function CustomerDetailsPage() {
         title={`${isActive ? "Block" : "Activate"} "${customer.name}"?`}
         description={
           <span>
-            Are you sure you want to {isActive ? "block" : "activate"} <span className="font-bold text-slate-900">{customer.name}</span>?
-            {isActive ? " They will be temporarily restricted from new orders." : " They will be restored to active status."}
+            Are you sure you want to {isActive ? "block" : "activate"}{" "}
+            <span className="font-bold text-slate-900">{customer.name}</span>?
+            {isActive
+              ? " They will be temporarily restricted from new orders."
+              : " They will be restored to active status."}
           </span>
         }
         isLoading={isTogglingStatus}
         confirmText={isActive ? "Yes, Block Customer" : "Yes, Activate Customer"}
-        confirmButtonClass={isActive ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-emerald-600 hover:bg-emerald-700 text-white"}
+        confirmButtonClass={
+          isActive
+            ? "bg-amber-600 hover:bg-amber-700 text-white"
+            : "bg-emerald-600 hover:bg-emerald-700 text-white"
+        }
         isOpen={isStatusDialogOpen}
         onClose={() => setIsStatusDialogOpen(false)}
         onConfirm={handleConfirmToggleStatus}
@@ -273,7 +284,8 @@ export default function CustomerDetailsPage() {
         title={`Delete "${customer.name}" Customer?`}
         description={
           <span>
-            Are you sure you want to delete <span className="font-bold text-slate-900">{customer.name}</span>?
+            Are you sure you want to delete{" "}
+            <span className="font-bold text-slate-900">{customer.name}</span>?
           </span>
         }
         isLoading={isDeleting}

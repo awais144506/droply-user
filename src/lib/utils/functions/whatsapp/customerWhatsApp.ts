@@ -19,8 +19,11 @@ export const sendCustomerCreatedMessage = (
 
     const branchName = (settings?.name || "Droply").trim();
     const customerName = (customer.name || "Customer").trim();
+    const baseUrl = (
+        process.env.NEXT_PUBLIC_CUSTOMER_PORTAL_URL || window.location.origin
+    ).replace(/\/+$/, "");
     const portalUrl = customer.magicLink
-        ? `${window.location.origin}/order/${customer.magicLink}`
+        ? `${baseUrl}/order/${customer.magicLink}`
         : null;
 
     const formattedPhone = formatPhoneNumber(customer.phone) || customer.phone;
