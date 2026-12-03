@@ -7,14 +7,13 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { cn } from "@/lib/utils";
 
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const geist = Geist({ subsets: ['latin'], variable: '--font-sans' });
 
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Droply",
   description: "Multi-tenant route delivery & inventory control management engine.",
-  manifest: "/manifest-admin.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

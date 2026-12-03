@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { NextResponse } from "next/server";
 import { useParams } from "next/navigation";
 import { Loader2, Package, History } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -11,14 +12,22 @@ import { HistoryTab } from "@/features/customer-order/components/HistoryTab";
 
 export default function CustomerOrderPortal() {
     const params = useParams();
-  
+
     const token = params?.token as string;
+
 
     const [activeTab, setActiveTab] = useState("new-order");
 
     const { data, isLoading, isError, refetch, error } = useCustomerPortalData(token);
 
-
+    useEffect(() => {
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => { });
+        }
+    }, []);
+    if (!token || token === "undefined") {
+        return NextResponse.json({ error: "Invalid token" }, { status: 400 });
+    }
     if (isLoading || !data) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-slate-50">
